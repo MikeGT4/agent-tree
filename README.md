@@ -10,7 +10,9 @@ Tabs: full reports, files, log, cost, terminals.
 
 Optional: Claude Code hands simple tasks to your [local model](docs/LOCAL.md) (Ollama, LM Studio) and saves tokens.
 
-<a href="https://github.com/MikeGT4/agent-tree/releases/download/v0.7.21/agent-tree-tour-720p.mp4"><img src="https://github.com/MikeGT4/agent-tree/releases/download/v0.7.21/agent-tree-tour-720p.jpg" width="560" alt="Video tour"></a>
+![Demo: live agent tree, stop, Terminals tab](https://github.com/MikeGT4/agent-tree/releases/download/v0.7.21/agent-tree-demo.gif)
+
+https://github.com/user-attachments/assets/ae84d4ac-bdbd-45cb-a55b-3330a5ebf2e0
 
 ## Install
 
