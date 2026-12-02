@@ -3,6 +3,8 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import type { AgentTreeLogEntry } from '../types'
 import {
+  advisorBelowMain,
+  advisorToTurnOn,
   codeBlocksRan,
   codeModeOf,
   codeModeSeen,
@@ -1421,5 +1423,24 @@ describe('Modell der Hauptsitzung', () => {
     expect(mainPickerLines(200, 'de', offer) - mainPickerLines(200, 'de')).toBe(2)
     expect(mainPickerLines(40, 'de', offer)).toBeGreaterThan(mainPickerLines(40, 'de') + 2)
     expect(mainPickerLines(200, 'de', [])).toBe(mainPickerLines(200, 'de'))
+  })
+})
+
+describe('advisor against the main model', () => {
+  test('a weaker advisor only serves subagents', () => {
+    expect(advisorBelowMain('opus', 'claude-fable-5-2')).toBe(true)
+    expect(advisorBelowMain('sonnet', 'claude-opus-5-5[1m]')).toBe(true)
+    expect(advisorBelowMain('opus', 'claude-opus-5-5')).toBe(false)
+    expect(advisorBelowMain('fable', 'claude-opus-5-5')).toBe(false)
+    expect(advisorBelowMain('opus', 'claude-haiku-5-5')).toBe(false)
+    expect(advisorBelowMain('opus', undefined)).toBe(false)
+    expect(advisorBelowMain(undefined, 'claude-fable-5-2')).toBe(false)
+    expect(advisorBelowMain('opus', 'custom-model')).toBe(false)
+  })
+
+  test('turning on picks an advisor that reaches the main model', () => {
+    expect(advisorToTurnOn('opus', 'claude-fable-5-2', ['sonnet', 'opus', 'fable'])).toBe('fable')
+    expect(advisorToTurnOn('opus', 'claude-opus-5-5', ['sonnet', 'opus', 'fable'])).toBe('opus')
+    expect(advisorToTurnOn('opus', 'claude-fable-5-2', ['sonnet', 'opus'])).toBe('opus')
   })
 })

@@ -11,6 +11,7 @@ export type Words = {
   working: string
   idle: string
   advisorOnCall: (model: string) => string
+  advisorAgentsOnly: (model: string) => string
   main: string
   agents: string
   advisor: string
@@ -38,6 +39,7 @@ export type Words = {
   earlier: (n: number) => string
   advisorTitle: string
   onCall: string
+  agentsOnly: string
   off: string
   reads: [string, string]
   calls: string
@@ -205,6 +207,7 @@ export type Words = {
   advisorOff: string
   advisorUnavailable: string
   advisorUnchanged: string
+  advisorBelow: (advisor: string, main: string) => string
   fastOn: string
   fastOff: string
   fastUnavailable: string
@@ -262,6 +265,7 @@ export const WORDS: Record<Lang, Words> = {
     working: 'ARBEITET',
     idle: 'BEREIT',
     advisorOnCall: model => `BERATER ${model} AUF ABRUF`,
+    advisorAgentsOnly: model => `BERATER ${model} NUR FÜR UNTERAGENTEN`,
     main: 'Hauptsitzung',
     agents: 'Unteragenten',
     advisor: 'Berater',
@@ -289,6 +293,7 @@ export const WORDS: Record<Lang, Words> = {
     earlier: n => `aus früheren Runden: ${n} ${n === 1 ? 'Agent' : 'Agenten'}`,
     advisorTitle: 'BERATER',
     onCall: 'auf Abruf',
+    agentsOnly: 'nur Unteragenten',
     off: 'nicht eingeschaltet',
     reads: ['liest die ganze', 'Sitzung mit'],
     calls: 'Aufrufe',
@@ -468,6 +473,7 @@ export const WORDS: Record<Lang, Words> = {
     advisorOff: 'ausschalten',
     advisorUnavailable: 'Agent Tree: /advisor ist in dieser Sitzung nicht verfügbar',
     advisorUnchanged: 'Agent Tree: Claude Code hat den Berater nicht umgestellt, der Grund steht im Chat',
+    advisorBelow: (advisor, main) => `Agent Tree: ${advisor} ist schwächer als ${main} und berät nur Unteragenten`,
     fastOn: '↯ Fast Mode: an',
     fastOff: '↯ Fast Mode: aus',
     fastUnavailable: 'Agent Tree: /fast ist in dieser Sitzung nicht verfügbar',
@@ -529,6 +535,7 @@ export const WORDS: Record<Lang, Words> = {
     working: 'WORKING',
     idle: 'IDLE',
     advisorOnCall: model => `ADVISOR ${model} ON CALL`,
+    advisorAgentsOnly: model => `ADVISOR ${model} SUBAGENTS ONLY`,
     main: 'Main session',
     agents: 'Sub-agents',
     advisor: 'Advisor',
@@ -556,6 +563,7 @@ export const WORDS: Record<Lang, Words> = {
     earlier: n => `from earlier rounds: ${n} ${n === 1 ? 'agent' : 'agents'}`,
     advisorTitle: 'ADVISOR',
     onCall: 'on call',
+    agentsOnly: 'subagents only',
     off: 'not enabled',
     reads: ['reads the whole', 'session'],
     calls: 'Calls',
@@ -734,6 +742,7 @@ export const WORDS: Record<Lang, Words> = {
     advisorOff: 'turn off',
     advisorUnavailable: 'Agent Tree: /advisor is not available in this session',
     advisorUnchanged: 'Agent Tree: Claude Code did not switch the advisor, the transcript says why',
+    advisorBelow: (advisor, main) => `Agent Tree: ${advisor} is less capable than ${main} and only advises subagents`,
     fastOn: '↯ Fast mode: on',
     fastOff: '↯ Fast mode: off',
     fastUnavailable: 'Agent Tree: /fast is not available in this session',

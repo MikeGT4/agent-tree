@@ -5,7 +5,7 @@ import type { Holiday } from './holiday.ts'
 import { GROW_TO, INTRO_MS, logoLayout, logoRows } from './logo.ts'
 import type { LogoRun } from './logo.ts'
 import type { Palette } from './looks.ts'
-import { choicesOf, effortLabel, modelLabel } from './model.ts'
+import { advisorBelowMain, choicesOf, effortLabel, modelLabel } from './model.ts'
 import { familyOr, wordsFor } from './words.ts'
 import type { Lang, Words } from './words.ts'
 
@@ -35,7 +35,7 @@ export function introInfo(s: AgentTreeState, w: Words, modelSetting?: string): I
   return {
     ...(model ? { model: modelLabel(model) } : {}),
     ...(effort ? { effort: effortLabel(effort) } : {}),
-    ...(s.advisor.model ? { advisor: modelLabel(s.advisor.model) } : {}),
+    ...(s.advisor.model ? { advisor: advisorBelowMain(s.advisor.model, model) ? `${modelLabel(s.advisor.model)} · ${w.agentsOnly}` : modelLabel(s.advisor.model) } : {}),
     ...(subAgents ? { subAgents } : {}),
     ...(limits ? { limits } : {}),
   }

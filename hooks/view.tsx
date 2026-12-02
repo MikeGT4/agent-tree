@@ -43,6 +43,7 @@ import {
   fmtTokens,
   groups,
   modelLabel,
+  advisorBelowMain,
   phaseOf,
   resetTime,
   typeLabel,
@@ -768,6 +769,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
   const hiddenRunning = rest.filter(isRunning).length
   const mainModel = modelLabel(s.main.model)
   const advisorModel = modelLabel(s.advisor.model)
+  const agentsOnly = advisorBelowMain(s.advisor.model, s.main.model)
   const lastCall = s.advisor.calls.at(-1)
   const consulted = lastCall !== undefined && lastCall.at >= roundStart && roundStart > 0
   const legendEffort = width >= LEGEND_EFFORT_FROM
@@ -1023,7 +1025,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
             {'AGENT TREE'}
             {mainModel ? <Text color={palette.main}>{` · ${mainModel.toUpperCase()} ${verb}`}</Text> : null}
             {s.codeMode ? <Text color={palette.dim}>{` · ${w.codeModeTag}`}</Text> : null}
-            {advisorModel && wide ? <Text color={palette.advisor}>{` · ${w.advisorOnCall(advisorModel.toUpperCase())}`}</Text> : null}
+            {advisorModel && wide ? <Text color={agentsOnly ? palette.warn : palette.advisor}>{` · ${(agentsOnly ? w.advisorAgentsOnly : w.advisorOnCall)(advisorModel.toUpperCase())}`}</Text> : null}
           </Text>
         )}
       </Box>
@@ -1300,13 +1302,19 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
           <Button key="advisor:toggle" plain label={advisorModel ? w.advisorOff : w.advisorOn} onPress={() => actions.advisor()} />
         </Box>
       ) : (
-        <Text size={SIZE.detail} color={palette.advisor} wrap="truncate-end">
-          {advisorModel ? w.onCall : ' '}
+        <Text size={SIZE.detail} color={agentsOnly ? palette.warn : palette.advisor} wrap="truncate-end">
+          {advisorModel ? (agentsOnly ? w.agentsOnly : w.onCall) : ' '}
         </Text>
       )}
       {railLine('reads-0', w.reads[0])}
       {railLine('reads-1', w.reads[1])}
-      {railLine('gap-1', '')}
+      {actions && look.canAdvise !== false && agentsOnly && advisorModel ? (
+        <Text key="gap-1" size={SIZE.detail} color={palette.warn} wrap="truncate-end">
+          {w.agentsOnly}
+        </Text>
+      ) : (
+        railLine('gap-1', '')
+      )}
       {railLine('calls', `${w.calls} ${s.advisor.total}`, true)}
       {railLine('places', `${w.fromMain} ${s.advisor.fromMain} · ${w.fromSub} ${s.advisor.fromAgents}`)}
       {railLine('last', lastCall ? `${w.last} ${clockTime(lastCall.at)}` : w.notAsked)}
@@ -1397,7 +1405,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
       <Box key="advisor-head" flexDirection="row" columnGap={1}>
         <Box key="advisor-head-text" flexShrink={1}>
           <Text color={palette.advisor} wrap="truncate-end">
-            {`${w.advisor} · ${advisorModel ? `${advisorModel} · ${w.onCall}` : w.off} · ${w.calls} ${s.advisor.total}`}
+            {`${w.advisor} · ${advisorModel ? `${advisorModel} · ${agentsOnly ? w.agentsOnly : w.onCall}` : w.off} · ${w.calls} ${s.advisor.total}`}
           </Text>
         </Box>
         {actions && look.canAdvise !== false && menu ? (

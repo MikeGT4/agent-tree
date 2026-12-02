@@ -2,7 +2,7 @@
 import { isNewer } from './update.ts'
 import type { Lang } from './words.ts'
 
-export const VERSION = '0.7.21'
+export const VERSION = '0.7.22'
 export const SEEN_VERSION_KEY = 'seenVersion'
 export const NOTICE_LINES = 3
 
@@ -65,6 +65,10 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
   '0.7.21': {
     de: ['Festliches Start-Intro an Weihnachten, Neujahr, Halloween und Ostern'],
     en: ['A festive start intro at Christmas, New Year, Halloween and Easter'],
+  },
+  '0.7.22': {
+    de: ['Berater unter dem Hauptmodell: Hinweis „nur Unteragenten“'],
+    en: ['Advisor below the main model: marked “subagents only”'],
   },
 }
 

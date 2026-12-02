@@ -115,7 +115,10 @@ import {
   withMainModels,
   withLimits,
   advisorFamily,
+  advisorBelowMain,
+  advisorToTurnOn,
   advisorOffer,
+  modelLabel,
 } from './model.ts'
 import type { MainModels } from './model.ts'
 import { drawTree, pressKey, statusText } from './view.tsx'
@@ -181,6 +184,7 @@ let stoppingIds = new Set<string>()
 let codeMode = false
 let stopSentIds = new Set<string>()
 let lastAdvisor = 'opus'
+let advisorChosen = false
 let advisorMenuOpen = false
 let saveWarned = false
 let colorScheme: 'light' | 'dark' | undefined
@@ -958,7 +962,10 @@ async function readAdvisor($: EngineInterface): Promise<void> {
   const model = await $.settings.read({ key: 'advisorModel' }).catch(() => undefined)
   const name = typeof model === 'string' && model ? model : undefined
   const family = advisorFamily(name)
-  if (family) lastAdvisor = family
+  if (family) {
+    lastAdvisor = family
+    advisorChosen = true
+  }
   await change($, s => withAdvisorModel(s, name))
 }
 
@@ -972,7 +979,9 @@ async function advisorSettled($: EngineInterface, wanted: boolean): Promise<bool
 }
 
 async function toggleAdvisor($: EngineInterface): Promise<void> {
-  await runAdvisor($, (await latest($)).advisor.model ? 'off' : lastAdvisor)
+  const s = await latest($)
+  const turnOn = advisorChosen ? lastAdvisor : advisorToTurnOn(lastAdvisor, s.main.model, advisorOffer(s.main.modelOffer))
+  await runAdvisor($, s.advisor.model ? 'off' : turnOn)
 }
 
 async function toggleAdvisorMenu($: EngineInterface): Promise<void> {
@@ -987,6 +996,7 @@ async function pickAdvisor($: EngineInterface, name: string): Promise<void> {
     return
   }
   lastAdvisor = name
+  advisorChosen = true
   await runAdvisor($, name)
 }
 
@@ -1005,6 +1015,10 @@ async function runAdvisor($: EngineInterface, args: string): Promise<void> {
   }
   if (!(await advisorSettled($, args !== 'off'))) $.ui.toast(wordsFor(lang).advisorUnchanged)
   await readAdvisor($)
+  const s = await latest($)
+  if (args !== 'off' && advisorBelowMain(s.advisor.model, s.main.model)) {
+    $.ui.toast(wordsFor(lang).advisorBelow(modelLabel(s.advisor.model) || args, modelLabel(s.main.model)))
+  }
 }
 
 async function fastHeld($: EngineInterface): Promise<boolean | undefined> {

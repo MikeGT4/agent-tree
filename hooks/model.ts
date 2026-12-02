@@ -621,10 +621,27 @@ export function advisorOffer(mainOffer: readonly string[] | undefined): string[]
   return ADVISOR_MODELS.filter(name => !mainOffer?.length || mainOffer.includes(name))
 }
 
-export function advisorFamily(model: string | undefined): string | undefined {
+function familyIn(names: readonly string[], model: string | undefined): string | undefined {
   if (!model) return undefined
   const plain = model.toLowerCase()
-  return ADVISOR_MODELS.find(name => plain === name || plain.startsWith(`${name}[`) || plain.includes(`-${name}-`) || plain.endsWith(`-${name}`))
+  return names.find(name => plain === name || plain.startsWith(`${name}[`) || plain.includes(`-${name}-`) || plain.endsWith(`-${name}`))
+}
+
+export function advisorFamily(model: string | undefined): string | undefined {
+  return familyIn(ADVISOR_MODELS, model)
+}
+
+export function advisorBelowMain(advisorModel: string | undefined, mainModel: string | undefined): boolean {
+  const advisor = familyIn(MODEL_FAMILIES, advisorModel)
+  const main = familyIn(MODEL_FAMILIES, mainModel)
+  if (!advisor || !main) return false
+  const order: readonly string[] = MODEL_FAMILIES
+  return order.indexOf(advisor) < order.indexOf(main)
+}
+
+export function advisorToTurnOn(last: string, mainModel: string | undefined, offer: readonly string[]): string {
+  if (!advisorBelowMain(last, mainModel)) return last
+  return offer.find(name => !advisorBelowMain(name, mainModel)) ?? last
 }
 
 export type ModelMenuRow = { kind?: unknown; value?: unknown; options?: readonly string[]; isLocked?: unknown }
