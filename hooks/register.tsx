@@ -110,6 +110,7 @@ import {
   typeLabel,
   wasStopSent,
   withAdvisorModel,
+  advisorInUse,
   withFast,
   withMainModel,
   withMainModels,
@@ -186,6 +187,7 @@ let stopSentIds = new Set<string>()
 let lastAdvisor = 'opus'
 let advisorChosen = false
 let advisorMenuOpen = false
+let advisorWanted: string | undefined
 let saveWarned = false
 let colorScheme: 'light' | 'dark' | undefined
 let noticeShowing = false
@@ -966,7 +968,9 @@ async function readAdvisor($: EngineInterface): Promise<void> {
     lastAdvisor = family
     advisorChosen = true
   }
-  await change($, s => withAdvisorModel(s, name))
+  const inUse = advisorInUse(name, advisorWanted)
+  if (!inUse.pending) advisorWanted = undefined
+  await change($, s => withAdvisorModel(s, inUse.model, inUse.pending))
 }
 
 async function advisorSettled($: EngineInterface, wanted: boolean): Promise<boolean> {
@@ -997,11 +1001,13 @@ async function pickAdvisor($: EngineInterface, name: string): Promise<void> {
   }
   lastAdvisor = name
   advisorChosen = true
+  advisorWanted = name
   await runAdvisor($, name)
+  lastAdvisor = name
 }
 
 function advisorMenuNow(s: AgentTreeState): AdvisorMenu {
-  return { open: advisorMenuOpen, offer: advisorOffer(s.main.modelOffer), pick: advisorFamily(s.advisor.model) ?? lastAdvisor }
+  return { open: advisorMenuOpen, offer: advisorOffer(s.main.modelOffer), pick: advisorFamily(s.advisor.pending ?? s.advisor.model) ?? lastAdvisor }
 }
 
 async function runAdvisor($: EngineInterface, args: string): Promise<void> {
@@ -1016,6 +1022,10 @@ async function runAdvisor($: EngineInterface, args: string): Promise<void> {
   if (!(await advisorSettled($, args !== 'off'))) $.ui.toast(wordsFor(lang).advisorUnchanged)
   await readAdvisor($)
   const s = await latest($)
+  if (args !== 'off' && s.advisor.pending) {
+    $.ui.toast(wordsFor(lang).advisorLater(modelLabel(s.advisor.pending), modelLabel(s.advisor.model)))
+    return
+  }
   if (args !== 'off' && advisorBelowMain(s.advisor.model, s.main.model)) {
     $.ui.toast(wordsFor(lang).advisorBelow(modelLabel(s.advisor.model) || args, modelLabel(s.main.model)))
   }
@@ -1667,6 +1677,12 @@ export const register: Register = (on, options) => {
         } catch {}
       }
     }
+  })
+
+  on('session.compact', async ($, e, next) => {
+    const result = await next(e)
+    if (!e.agentId && e.trigger !== 'precompute') await readAdvisor($).catch(() => undefined)
+    return result
   })
 
   on('session.append', { door: ['prompt', 'command', 'delivery', 'note', 'attachment'] }, async ($, e, next) => {

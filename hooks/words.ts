@@ -40,6 +40,7 @@ export type Words = {
   advisorTitle: string
   onCall: string
   agentsOnly: string
+  advisorPending: (model: string) => string
   off: string
   reads: [string, string]
   calls: string
@@ -208,6 +209,7 @@ export type Words = {
   advisorUnavailable: string
   advisorUnchanged: string
   advisorBelow: (advisor: string, main: string) => string
+  advisorLater: (chosen: string, current: string) => string
   fastOn: string
   fastOff: string
   fastUnavailable: string
@@ -294,6 +296,7 @@ export const WORDS: Record<Lang, Words> = {
     advisorTitle: 'BERATER',
     onCall: 'auf Abruf',
     agentsOnly: 'nur Unteragenten',
+    advisorPending: model => `${model} ab dem nächsten /clear oder /compact`,
     off: 'nicht eingeschaltet',
     reads: ['liest die ganze', 'Sitzung mit'],
     calls: 'Aufrufe',
@@ -474,6 +477,7 @@ export const WORDS: Record<Lang, Words> = {
     advisorUnavailable: 'Agent Tree: /advisor ist in dieser Sitzung nicht verfügbar',
     advisorUnchanged: 'Agent Tree: Claude Code hat den Berater nicht umgestellt, der Grund steht im Chat',
     advisorBelow: (advisor, main) => `Agent Tree: ${advisor} ist schwächer als ${main} und berät nur Unteragenten`,
+    advisorLater: (chosen, current) => `Agent Tree: ${chosen} berät ab dem nächsten /clear oder /compact, bis dahin bleibt ${current}`,
     fastOn: '↯ Fast Mode: an',
     fastOff: '↯ Fast Mode: aus',
     fastUnavailable: 'Agent Tree: /fast ist in dieser Sitzung nicht verfügbar',
@@ -564,6 +568,7 @@ export const WORDS: Record<Lang, Words> = {
     advisorTitle: 'ADVISOR',
     onCall: 'on call',
     agentsOnly: 'subagents only',
+    advisorPending: model => `${model} from the next /clear or /compact`,
     off: 'not enabled',
     reads: ['reads the whole', 'session'],
     calls: 'Calls',
@@ -743,6 +748,7 @@ export const WORDS: Record<Lang, Words> = {
     advisorUnavailable: 'Agent Tree: /advisor is not available in this session',
     advisorUnchanged: 'Agent Tree: Claude Code did not switch the advisor, the transcript says why',
     advisorBelow: (advisor, main) => `Agent Tree: ${advisor} is less capable than ${main} and only advises subagents`,
+    advisorLater: (chosen, current) => `Agent Tree: ${chosen} advises from the next /clear or /compact, until then ${current} stays`,
     fastOn: '↯ Fast mode: on',
     fastOff: '↯ Fast mode: off',
     fastUnavailable: 'Agent Tree: /fast is not available in this session',

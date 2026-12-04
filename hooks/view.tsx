@@ -1308,7 +1308,11 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
       )}
       {railLine('reads-0', w.reads[0])}
       {railLine('reads-1', w.reads[1])}
-      {actions && look.canAdvise !== false && agentsOnly && advisorModel ? (
+      {s.advisor.pending && advisorModel ? (
+        <Text key="gap-1" size={SIZE.detail} color={palette.warn} wrap="truncate-end">
+          {w.advisorPending(modelLabel(s.advisor.pending))}
+        </Text>
+      ) : actions && look.canAdvise !== false && agentsOnly && advisorModel ? (
         <Text key="gap-1" size={SIZE.detail} color={palette.warn} wrap="truncate-end">
           {w.agentsOnly}
         </Text>
@@ -1421,6 +1425,11 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
             <Button key={`advisorpick:${name}`} label={familyLabel(name)} variant={name === menu.pick && advisorModel ? 'primary' : undefined} onPress={() => actions.advisorPick(name)} />
           ))}
         </Box>
+      ) : null}
+      {s.advisor.pending && advisorModel ? (
+        <Text key="advisor-pending" size={SIZE.detail} color={palette.warn} wrap="truncate-end">
+          {w.advisorPending(modelLabel(s.advisor.pending))}
+        </Text>
       ) : null}
       <Text size={SIZE.detail} color={palette.dim} wrap="truncate-end">
         {lastCall ? `${w.fromMain} ${s.advisor.fromMain} · ${w.fromSub} ${s.advisor.fromAgents} · ${w.last} ${clockTime(lastCall.at)}` : w.notAsked}

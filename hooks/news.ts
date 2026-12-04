@@ -2,7 +2,7 @@
 import { isNewer } from './update.ts'
 import type { Lang } from './words.ts'
 
-export const VERSION = '0.7.22'
+export const VERSION = '0.7.23'
 export const SEEN_VERSION_KEY = 'seenVersion'
 export const NOTICE_LINES = 3
 
@@ -69,6 +69,10 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
   '0.7.22': {
     de: ['Berater unter dem Hauptmodell: Hinweis „nur Unteragenten“'],
     en: ['Advisor below the main model: marked “subagents only”'],
+  },
+  '0.7.23': {
+    de: ['Neues Berater-Modell: Hinweis, dass es ab dem nächsten /clear berät'],
+    en: ['New advisor model: a note that it advises from the next /clear'],
   },
 }
 

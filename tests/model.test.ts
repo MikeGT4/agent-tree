@@ -4,6 +4,8 @@ import { describe, expect, test } from 'claude-code/testing'
 import type { AgentTreeLogEntry } from '../types'
 import {
   advisorBelowMain,
+  advisorInUse,
+  withAdvisorModel,
   advisorToTurnOn,
   codeBlocksRan,
   codeModeOf,
@@ -1427,6 +1429,22 @@ describe('Modell der Hauptsitzung', () => {
 })
 
 describe('advisor against the main model', () => {
+  test('a chosen advisor that is not in use yet stays marked as pending', () => {
+    expect(advisorInUse('opus', undefined)).toEqual({ model: 'opus', pending: undefined })
+    expect(advisorInUse('claude-opus-5-5', 'opus')).toEqual({ model: 'claude-opus-5-5', pending: undefined })
+    expect(advisorInUse('opus', 'sonnet')).toEqual({ model: 'opus', pending: 'sonnet' })
+    expect(advisorInUse(undefined, 'sonnet')).toEqual({ model: undefined, pending: undefined })
+  })
+
+  test('the pending advisor is kept beside the one in use and dropped again', () => {
+    const waiting = withAdvisorModel(createTree(0), 'opus', 'sonnet')
+    expect(waiting.advisor.model).toBe('opus')
+    expect(waiting.advisor.pending).toBe('sonnet')
+    const settled = withAdvisorModel(waiting, 'sonnet')
+    expect(settled.advisor.model).toBe('sonnet')
+    expect('pending' in settled.advisor).toBe(false)
+  })
+
   test('a weaker advisor only serves subagents', () => {
     expect(advisorBelowMain('opus', 'claude-fable-5-2')).toBe(true)
     expect(advisorBelowMain('sonnet', 'claude-opus-5-5[1m]')).toBe(true)

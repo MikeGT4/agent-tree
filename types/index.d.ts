@@ -69,6 +69,7 @@ export type AgentTreeAdvisorCall = {
 
 export type AgentTreeAdvisor = {
   model?: string
+  pending?: string
   total: number
   fromMain: number
   fromAgents: number

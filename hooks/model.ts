@@ -609,8 +609,16 @@ export function phaseOf(s: AgentTreeState): AgentTreePhase {
   return s.main.returned > 0 ? 'reviewing' : 'planning'
 }
 
-export function withAdvisorModel(s: AgentTreeState, model: string | undefined): AgentTreeState {
-  return { ...s, advisor: { ...s.advisor, model } }
+export function withAdvisorModel(s: AgentTreeState, model: string | undefined, pending?: string): AgentTreeState {
+  const advisor = { ...s.advisor, model }
+  if (pending) advisor.pending = pending
+  else delete advisor.pending
+  return { ...s, advisor }
+}
+
+export function advisorInUse(current: string | undefined, wanted: string | undefined): { model: string | undefined; pending: string | undefined } {
+  if (!current || !wanted || advisorFamily(current) === advisorFamily(wanted)) return { model: current, pending: undefined }
+  return { model: current, pending: wanted }
 }
 
 export type MainModels = { offer: string[]; held: string | undefined }
@@ -1147,7 +1155,7 @@ export function withLimits(s: AgentTreeState, limits: AgentTreeLimit[]): AgentTr
 }
 
 export function freshTree(from: AgentTreeState, now: number): AgentTreeState {
-  const base = carriedChoices(from, withAdvisorModel(createTree(now), from.advisor.model))
+  const base = carriedChoices(from, withAdvisorModel(createTree(now), from.advisor.pending ?? from.advisor.model))
   const running = from.agents.filter(n => n.status === 'running')
   const alive = runningIds(from)
   const gone = (id: string) => !alive.has(id)
