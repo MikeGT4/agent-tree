@@ -424,7 +424,19 @@ export const WORDS: Record<Lang, Words> = {
     introPlaying: 'Intro läuft',
     introSkip: 'überspringen',
     holidayGreeting: (holiday, year) =>
-      holiday === 'christmas' ? 'Frohe Weihnachten!' : holiday === 'newyear' ? `Frohes neues Jahr ${year}!` : holiday === 'halloween' ? 'Fröhliches Halloween!' : 'Frohe Ostern!',
+      ({
+        christmas: 'Frohe Weihnachten!',
+        newyear: `Frohes neues Jahr ${year}!`,
+        halloween: 'Fröhliches Halloween!',
+        easter: 'Frohe Ostern!',
+        advent1: 'Einen schönen 1. Advent!',
+        advent2: 'Einen schönen 2. Advent!',
+        advent3: 'Einen schönen 3. Advent!',
+        advent4: 'Einen schönen 4. Advent!',
+        nicholas: 'Schönen Nikolaustag!',
+        carnival: 'Helau und Alaaf!',
+        valentine: 'Schönen Valentinstag!',
+      })[holiday],
     noticeUpdated: 'wurde aktualisiert',
     noticeContinue: 'OK',
     correctionFrame: (text, tool) =>
@@ -696,7 +708,19 @@ export const WORDS: Record<Lang, Words> = {
     introPlaying: 'Intro playing',
     introSkip: 'skip',
     holidayGreeting: (holiday, year) =>
-      holiday === 'christmas' ? 'Merry Christmas!' : holiday === 'newyear' ? `Happy New Year ${year}!` : holiday === 'halloween' ? 'Happy Halloween!' : 'Happy Easter!',
+      ({
+        christmas: 'Merry Christmas!',
+        newyear: `Happy New Year ${year}!`,
+        halloween: 'Happy Halloween!',
+        easter: 'Happy Easter!',
+        advent1: 'Happy first Sunday of Advent!',
+        advent2: 'Happy second Sunday of Advent!',
+        advent3: 'Happy third Sunday of Advent!',
+        advent4: 'Happy fourth Sunday of Advent!',
+        nicholas: 'Happy St. Nicholas Day!',
+        carnival: 'Happy Carnival!',
+        valentine: "Happy Valentine's Day!",
+      })[holiday],
     noticeUpdated: 'was updated',
     noticeContinue: 'OK',
     correctionFrame: (text, tool) =>

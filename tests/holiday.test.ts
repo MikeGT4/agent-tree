@@ -9,19 +9,28 @@ import { PALETTES } from '../hooks/looks.ts'
 import { WORDS } from '../hooks/words.ts'
 
 const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime()
+const ALL: Holiday[] = ['christmas', 'newyear', 'halloween', 'easter', 'advent1', 'advent2', 'advent3', 'advent4', 'nicholas', 'carnival', 'valentine']
 const width = (row: readonly { text: string }[]) => row.reduce((n, run) => n + [...run.text].length, 0)
 
 describe('Feiertage', () => {
   test('Zeiträume nach dem Datum des Rechners', () => {
-    expect([at(2026, 12, 23), at(2026, 12, 24), at(2026, 12, 26), at(2026, 12, 27)].map(holidayAt)).toEqual([undefined, 'christmas', 'christmas', undefined])
-    expect([at(2026, 12, 30), at(2026, 12, 31), at(2027, 1, 1), at(2027, 1, 2)].map(holidayAt)).toEqual([undefined, 'newyear', 'newyear', undefined])
-    expect([at(2026, 10, 30), at(2026, 10, 31), at(2026, 11, 1)].map(holidayAt)).toEqual([undefined, 'halloween', undefined])
+    expect([at(2026, 12, 23), at(2026, 12, 24), at(2026, 12, 26), at(2026, 12, 27)].map(holidayAt)).toEqual(['advent4', 'christmas', 'christmas', undefined])
+    expect([at(2026, 12, 29), at(2026, 12, 30), at(2027, 1, 1), at(2027, 1, 4), at(2027, 1, 5)].map(holidayAt)).toEqual([undefined, 'newyear', 'newyear', 'newyear', undefined])
+    expect([at(2027, 12, 31), at(2028, 1, 3), at(2028, 1, 4)].map(holidayAt)).toEqual(['newyear', 'newyear', undefined])
+    expect([at(2026, 10, 28), at(2026, 10, 29), at(2026, 10, 31), at(2026, 11, 1)].map(holidayAt)).toEqual([undefined, 'halloween', 'halloween', undefined])
   })
 
-  test('Ostern von Karfreitag bis Ostermontag, jedes Jahr neu berechnet', () => {
-    expect([at(2026, 4, 2), at(2026, 4, 3), at(2026, 4, 5), at(2026, 4, 6), at(2026, 4, 7)].map(holidayAt)).toEqual([undefined, 'easter', 'easter', 'easter', undefined])
-    expect([at(2027, 3, 25), at(2027, 3, 26), at(2027, 3, 29), at(2027, 3, 30)].map(holidayAt)).toEqual([undefined, 'easter', 'easter', undefined])
-    expect([at(2028, 4, 14), at(2028, 4, 17)].map(holidayAt)).toEqual(['easter', 'easter'])
+  test('Advent ab dem jeweiligen Sonntag, Nikolaus geht vor', () => {
+    expect([at(2026, 11, 28), at(2026, 11, 29), at(2026, 12, 5), at(2026, 12, 6), at(2026, 12, 7)].map(holidayAt)).toEqual([undefined, 'advent1', 'advent1', 'nicholas', 'advent2'])
+    expect([at(2026, 12, 13), at(2026, 12, 19), at(2026, 12, 20), at(2026, 12, 23)].map(holidayAt)).toEqual(['advent3', 'advent3', 'advent4', 'advent4'])
+    expect([at(2028, 12, 17), at(2028, 12, 23), at(2028, 12, 24)].map(holidayAt)).toEqual(['advent3', 'advent3', 'christmas'])
+  })
+
+  test('Ostern von Palmsonntag bis Mittwoch danach, Fastnacht von Weiberfastnacht bis Aschermittwoch, Valentinstag', () => {
+    expect([at(2027, 3, 20), at(2027, 3, 21), at(2027, 3, 28), at(2027, 3, 31), at(2027, 4, 1)].map(holidayAt)).toEqual([undefined, 'easter', 'easter', 'easter', undefined])
+    expect([at(2026, 3, 29), at(2026, 4, 8), at(2026, 4, 9)].map(holidayAt)).toEqual(['easter', 'easter', undefined])
+    expect([at(2027, 2, 3), at(2027, 2, 4), at(2027, 2, 10), at(2027, 2, 11)].map(holidayAt)).toEqual([undefined, 'carnival', 'carnival', undefined])
+    expect([at(2027, 2, 13), at(2027, 2, 14), at(2027, 2, 15)].map(holidayAt)).toEqual([undefined, 'valentine', undefined])
   })
 
   test('Neujahr grüßt mit dem kommenden Jahr', () => {
@@ -29,10 +38,12 @@ describe('Feiertage', () => {
     expect(newYearOf(at(2027, 1, 1))).toBe(2027)
     expect(WORDS.de.holidayGreeting('newyear', 2027)).toBe('Frohes neues Jahr 2027!')
     expect(WORDS.en.holidayGreeting('christmas', 2027)).toBe('Merry Christmas!')
+    expect(WORDS.de.holidayGreeting('advent2', 2027)).toBe('Einen schönen 2. Advent!')
+    expect(WORDS.en.holidayGreeting('carnival', 2027)).toBe('Happy Carnival!')
   })
 
   test('das Logo bleibt in jedem Fest unverändert, der Schmuck nur auf leeren Feldern', () => {
-    for (const holiday of ['christmas', 'newyear', 'halloween', 'easter'] as Holiday[]) {
+    for (const holiday of ALL) {
       for (const ms of [0, 500, 1200, 2000, HOLIDAY_MS - 1]) {
         for (let r = 0; r < LOGO_SIZE; r++) {
           for (let c = 0; c < LOGO_SIZE; c++) {
@@ -45,7 +56,7 @@ describe('Feiertage', () => {
   })
 
   test('vor einer Sekunde kein Schmuck, danach erscheint er', () => {
-    for (const holiday of ['christmas', 'newyear', 'halloween', 'easter'] as Holiday[]) {
+    for (const holiday of ALL) {
       const lit = (ms: number) => {
         let n = 0
         for (let y = 0; y < HOLIDAY_ROWS; y++) for (let x = 0; x < HOLIDAY_COLS; x++) {

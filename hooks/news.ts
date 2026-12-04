@@ -2,7 +2,7 @@
 import { isNewer } from './update.ts'
 import type { Lang } from './words.ts'
 
-export const VERSION = '0.7.23'
+export const VERSION = '0.7.24'
 export const SEEN_VERSION_KEY = 'seenVersion'
 export const NOTICE_LINES = 3
 
@@ -73,6 +73,10 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
   '0.7.23': {
     de: ['Neues Berater-Modell: Hinweis, dass es ab dem nächsten /clear berät'],
     en: ['New advisor model: a note that it advises from the next /clear'],
+  },
+  '0.7.24': {
+    de: ['Festliche Intros auch im Advent, an Nikolaus, Fastnacht und Valentinstag'],
+    en: ['Festive intros in Advent and on St. Nicholas, Carnival and Valentine’s Day'],
   },
 }
 
