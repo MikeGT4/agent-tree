@@ -1,8 +1,8 @@
 // © 2026 Mike Pollow, Digitalroots. MIT-Lizenz.
 import type { AgentTreeState } from '../types'
-import { GREETING_FROM, GREETING_STEP, HOLIDAY_MS, holidayLayout, holidayRows } from './holiday.ts'
+import { GREETING_BLINK, GREETING_FROM, GREETING_STEP, HOLIDAY_MS, THEMES, holidayLayout, holidayRows } from './holiday.ts'
 import type { Holiday } from './holiday.ts'
-import { GROW_TO, INTRO_MS, logoLayout, logoRows } from './logo.ts'
+import { GROW_TO, INTRO_MS, LOGO_SMALL, logoLayout, logoRows } from './logo.ts'
 import type { LogoRun } from './logo.ts'
 import type { Palette } from './looks.ts'
 import { advisorBelowMain, choicesOf, effortLabel, modelLabel } from './model.ts'
@@ -19,7 +19,11 @@ const LINE_STEP = 110
 export type IntroInfo = { model?: string; effort?: string; advisor?: string; subAgents?: string; limits?: string }
 export type IntroLook = { palette: Palette; lang: Lang; info: IntroInfo; holiday?: Holiday; year?: number }
 export type IntroRun = LogoRun
-export type IntroFrame = { rows: IntroRun[][]; title: string; greeting?: string; lines: string[]; skip: string }
+export type IntroGreeting = { text: string; width: number; color: string; lit: boolean }
+export type IntroFrame = { rows: IntroRun[][]; title: string; greeting?: IntroGreeting; lines: string[]; skip: string }
+
+const GREETING_ROWS = 3
+const HOLIDAY_EXTRA = 3 + GREETING_ROWS
 
 export function introInfo(s: AgentTreeState, w: Words, modelSetting?: string): IntroInfo {
   const choices = choicesOf(s)
@@ -56,9 +60,24 @@ function centered(text: string, width: number): string {
   return shown ? ' '.repeat(Math.max(0, Math.floor((width - [...shown].length) / 2))) + shown : ''
 }
 
+function framedGreeting(holiday: Holiday, text: string, chars: number, ms: number, width: number): IntroGreeting {
+  const { sign, color } = THEMES[holiday]
+  const signed = [...`${sign}  ${text}  ${sign}`].length + 4 <= width
+  const full = signed ? `${sign}  ${text}  ${sign}` : text
+  const typed = [...text].slice(0, chars).join('')
+  const done = chars >= [...text].length
+  const shown = !signed ? typed : done ? full : `${sign}  ${typed}`
+  return {
+    text: chars > 0 ? shown : '',
+    width: Math.min(width, [...full].length + 4),
+    color,
+    lit: ms < GREETING_FROM || Math.floor((ms - GREETING_FROM) / GREETING_BLINK) % 2 === 0,
+  }
+}
+
 function linesBesideScene(width: number, total: number, wanted: number): number {
-  for (let kept = wanted; kept >= 0; kept--) if (holidayLayout(width, total - kept - 4)) return kept
-  return wanted
+  for (let kept = wanted; kept >= 0; kept--) if (holidayLayout(width, total - kept - HOLIDAY_EXTRA)) return kept
+  return Math.max(0, Math.min(wanted, total - HOLIDAY_EXTRA - LOGO_SMALL.height))
 }
 
 export function introFrame(width: number, height: number | undefined, ms: number, look: IntroLook): IntroFrame | undefined {
@@ -68,9 +87,9 @@ export function introFrame(width: number, height: number | undefined, ms: number
   const allLines = introLines(look.info, w)
   const kept = look.holiday ? linesBesideScene(width, total, allLines.length) : allLines.length
   const lines = allLines.slice(0, kept)
-  const scene = look.holiday ? holidayLayout(width, total - lines.length - 4) : undefined
+  const scene = look.holiday ? holidayLayout(width, total - lines.length - HOLIDAY_EXTRA) : undefined
   if (!scene && !look.holiday && ms >= INTRO_MS) return undefined
-  const canvasRows = total - lines.length - (look.holiday ? 4 : 3)
+  const canvasRows = total - lines.length - (look.holiday ? HOLIDAY_EXTRA : 3)
   const layout = scene ?? logoLayout(width, canvasRows)
   if (!layout) return undefined
   const rows = scene && look.holiday ? holidayRows(look.holiday, ms, scene, width, canvasRows) : logoRows(ms, layout, width, canvasRows)
@@ -81,7 +100,7 @@ export function introFrame(width: number, height: number | undefined, ms: number
   return {
     rows,
     title: centered(INTRO_TITLE.slice(0, titleChars), width),
-    ...(greetingText !== undefined ? { greeting: centered([...greetingText].slice(0, greetingChars).join(''), width) } : {}),
+    ...(look.holiday && greetingText !== undefined ? { greeting: framedGreeting(look.holiday, greetingText, greetingChars, ms, width) } : {}),
     lines: lines.map((line, i) => (i < shownLines ? centered(line, width) : '')),
     skip: w.introSkip,
   }

@@ -5,6 +5,8 @@ import { introFrame } from './intro-model.ts'
 import { LOGO_TITLE } from './logo.ts'
 import type { IntroLook } from './intro-model.ts'
 
+const GREETING_WHITE = '#F4F4FC'
+
 type IntroUi = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
 
 export function drawIntro(ui: IntroUi, width: number, height: number | undefined, ms: number, look: IntroLook, onSkip: () => void) {
@@ -32,11 +34,23 @@ export function drawIntro(ui: IntroUi, width: number, height: number | undefined
       <Text key="intro-title" bold color={LOGO_TITLE}>
         {frame.title || ' '}
       </Text>
-      {frame.greeting !== undefined ? (
-        <Text key="intro-greeting" bold>
-          {frame.greeting || ' '}
-        </Text>
-      ) : null}
+      {frame.greeting === undefined ? null : frame.greeting.text ? (
+        <Box key="intro-greeting-row" flexDirection="row" justifyContent="center" width={width}>
+          <Box
+            key="intro-greeting"
+            borderStyle="round"
+            borderColor={frame.greeting.lit ? frame.greeting.color : GREETING_WHITE}
+            width={frame.greeting.width}
+            paddingX={1}
+          >
+            <Text bold color={frame.greeting.lit ? frame.greeting.color : GREETING_WHITE}>
+              {frame.greeting.text}
+            </Text>
+          </Box>
+        </Box>
+      ) : (
+        <Box key="intro-greeting-room" height={3} />
+      )}
       {frame.lines.map((line, i) => (
         <Text key={`intro-line:${i}`} color={look.palette.dim}>
           {line || ' '}

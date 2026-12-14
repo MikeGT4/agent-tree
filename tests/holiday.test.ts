@@ -1,10 +1,10 @@
 // © 2026 Mike Pollow, Digitalroots. MIT-Lizenz.
 import { describe, expect, test } from 'claude-code/testing'
 
-import { HOLIDAY_COLS, HOLIDAY_FULL, HOLIDAY_MS, HOLIDAY_ROWS, HOLIDAY_SMALL, holidayAt, holidayColor, holidayLayout, holidayRows, newYearOf } from '../hooks/holiday.ts'
+import { GREETING_BLINK, GREETING_FROM, HOLIDAY_COLS, HOLIDAY_FULL, HOLIDAY_MS, HOLIDAY_ROWS, HOLIDAY_SMALL, THEMES, holidayAt, holidayColor, holidayLayout, holidayRows, newYearOf } from '../hooks/holiday.ts'
 import type { Holiday } from '../hooks/holiday.ts'
 import { introFrame } from '../hooks/intro-model.ts'
-import { LOGO_EMPTY, LOGO_SIZE, cellColor } from '../hooks/logo.ts'
+import { LOGO_EMPTY, LOGO_MAP, LOGO_SIZE } from '../hooks/logo.ts'
 import { PALETTES } from '../hooks/looks.ts'
 import { WORDS } from '../hooks/words.ts'
 
@@ -15,8 +15,8 @@ const width = (row: readonly { text: string }[]) => row.reduce((n, run) => n + [
 describe('Feiertage', () => {
   test('Zeiträume nach dem Datum des Rechners', () => {
     expect([at(2026, 12, 23), at(2026, 12, 24), at(2026, 12, 26), at(2026, 12, 27)].map(holidayAt)).toEqual(['advent4', 'christmas', 'christmas', undefined])
-    expect([at(2026, 12, 29), at(2026, 12, 30), at(2027, 1, 1), at(2027, 1, 4), at(2027, 1, 5)].map(holidayAt)).toEqual([undefined, 'newyear', 'newyear', 'newyear', undefined])
-    expect([at(2027, 12, 31), at(2028, 1, 3), at(2028, 1, 4)].map(holidayAt)).toEqual(['newyear', 'newyear', undefined])
+    expect([at(2026, 12, 30), at(2026, 12, 31), at(2027, 1, 1), at(2027, 1, 4)].map(holidayAt)).toEqual([undefined, 'newyear', undefined, undefined])
+    expect([at(2027, 12, 31), at(2028, 1, 1)].map(holidayAt)).toEqual(['newyear', undefined])
     expect([at(2026, 10, 28), at(2026, 10, 29), at(2026, 10, 31), at(2026, 11, 1)].map(holidayAt)).toEqual([undefined, 'halloween', 'halloween', undefined])
   })
 
@@ -42,17 +42,23 @@ describe('Feiertage', () => {
     expect(WORDS.en.holidayGreeting('carnival', 2027)).toBe('Happy Carnival!')
   })
 
-  test('das Logo bleibt in jedem Fest unverändert, der Schmuck nur auf leeren Feldern', () => {
+  test('jedes Fest hat sein eigenes Logo, aufgebaut bis eine Sekunde', () => {
     for (const holiday of ALL) {
-      for (const ms of [0, 500, 1200, 2000, HOLIDAY_MS - 1]) {
-        for (let r = 0; r < LOGO_SIZE; r++) {
-          for (let c = 0; c < LOGO_SIZE; c++) {
-            const logo = cellColor(r, c, ms)
-            if (logo !== LOGO_EMPTY) expect(holidayColor(holiday, c + 4, r + 2, ms)).toBe(logo)
-          }
-        }
-      }
+      const { map } = THEMES[holiday]
+      expect(map.length).toBe(LOGO_SIZE)
+      for (const line of map) expect([...line].length).toBe(LOGO_SIZE)
+      expect(map.some((line, r) => line !== LOGO_MAP[r])).toBe(true)
+      let drawn = 0
+      map.forEach((line, r) => [...line].forEach((kind, c) => {
+        if (kind !== '.' && holidayColor(holiday, c + 4, r + 2, 1100) !== LOGO_EMPTY) drawn++
+      }))
+      expect(drawn).toBe(map.join('').replace(/\./g, '').length)
     }
+  })
+
+  test('im Advent brennen so viele Kerzen, wie Sonntage vergangen sind', () => {
+    const flames = (holiday: Holiday) => Array.from({ length: HOLIDAY_COLS }, (_, x) => holidayColor(holiday, x, 0, 3000)).filter(c => c !== LOGO_EMPTY).length
+    expect((['advent1', 'advent2', 'advent3', 'advent4'] as const).map(flames)).toEqual([1, 2, 3, 4])
   })
 
   test('vor einer Sekunde kein Schmuck, danach erscheint er', () => {
@@ -80,22 +86,30 @@ describe('Feiertage', () => {
     }
   })
 
-  test('der Gruß tippt sich ab 1,8 s ein, das Intro endet nach 3 s', () => {
+  test('der Gruß tippt sich ab 1,8 s im Rahmen ein, blinkt und steht bis 5 s', () => {
     const look = { palette: PALETTES.original, lang: 'de' as const, info: {}, holiday: 'halloween' as const, year: 2027 }
-    expect(introFrame(90, 60, 1500, look)?.greeting?.trim()).toBe('')
-    expect(introFrame(90, 60, 2600, look)?.greeting?.trim()).toBe('Fröhliches Halloween!')
+    expect(HOLIDAY_MS).toBe(5000)
+    expect(introFrame(90, 60, 1500, look)?.greeting?.text).toBe('')
+    expect(introFrame(90, 60, 2800, look)?.greeting?.text).toBe('☾  Fröhliches Halloween!  ☾')
+    expect(introFrame(90, 60, 2800, look)?.greeting?.width).toBe(31)
+    expect(introFrame(90, 60, 4900, look)?.greeting?.text).toBe('☾  Fröhliches Halloween!  ☾')
     expect(introFrame(90, 60, HOLIDAY_MS, look)).toBeUndefined()
-    expect(introFrame(40, 30, 2600, look)?.greeting?.trim()).toBe('Fröhliches Halloween!')
-    expect(introFrame(40, 30, HOLIDAY_MS, look)).toBeUndefined()
+    const lit = (ms: number) => introFrame(90, 60, ms, look)?.greeting?.lit
+    expect([GREETING_FROM, GREETING_FROM + GREETING_BLINK, GREETING_FROM + 2 * GREETING_BLINK].map(lit)).toEqual([true, false, true])
+    expect(introFrame(40, 30, 2800, look)?.greeting?.text).toContain('Fröhliches Halloween!')
+    const en = { ...look, lang: 'en' as const, holiday: 'advent4' as const }
+    expect(introFrame(40, 30, 3200, en)?.greeting?.text).toBe('❄  Happy fourth Sunday of Advent!  ❄')
+    expect(introFrame(40, 30, 3200, en)?.greeting?.width).toBe(40)
   })
 
   test('in einer niedrigen Leiste weichen die Infozeilen der Szene, der Gruß bleibt', () => {
     const info = { model: 'Opus 5.5', effort: 'High', advisor: 'Opus', subAgents: 'Opus', limits: 'Woche 52 %' }
     const look = { palette: PALETTES.original, lang: 'de' as const, info, holiday: 'advent3' as const, year: 2027 }
-    const lit = (frame: ReturnType<typeof introFrame>) => (frame?.rows ?? []).flat().filter(run => run.color === '#7BE396').length
-    for (const height of [22, 23, 24, 25, 26]) {
+    const lit = (frame: ReturnType<typeof introFrame>) => (frame?.rows ?? []).flat().filter(run => run.color === '#3FA46A').length
+    expect(introFrame(66, 22, 2900, look)?.greeting?.text).toBe('❄  Einen schönen 3. Advent!  ❄')
+    for (const height of [23, 24, 25, 26]) {
       const frame = introFrame(66, height, 2900, look)
-      expect(frame?.greeting?.trim()).toBe('Einen schönen 3. Advent!')
+      expect(frame?.greeting?.text).toBe('❄  Einen schönen 3. Advent!  ❄')
       expect(frame?.rows.length).toBeGreaterThanOrEqual(HOLIDAY_SMALL.height)
       expect(lit(frame)).toBeGreaterThan(0)
     }

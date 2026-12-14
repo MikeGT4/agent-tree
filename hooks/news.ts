@@ -2,7 +2,7 @@
 import { isNewer } from './update.ts'
 import type { Lang } from './words.ts'
 
-export const VERSION = '0.7.25'
+export const VERSION = '0.7.26'
 export const SEEN_VERSION_KEY = 'seenVersion'
 export const NOTICE_LINES = 3
 
@@ -81,6 +81,10 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
   '0.7.25': {
     de: ['Festliches Intro jetzt auch in niedrigen Fenstern, mit Gruß'],
     en: ['Festive intro now shows in short windows too, with its greeting'],
+  },
+  '0.7.26': {
+    de: ['Eigenes Festtags-Logo für jedes Fest, der Gruß steht im Rahmen'],
+    en: ['Every holiday gets its own festive logo and a framed greeting'],
   },
 }
 
