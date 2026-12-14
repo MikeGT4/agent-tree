@@ -86,13 +86,13 @@ describe('Feiertage', () => {
     }
   })
 
-  test('der Gruß tippt sich ab 1,8 s im Rahmen ein, blinkt und steht bis 5 s', () => {
+  test('der Gruß tippt sich ab 1,8 s im Rahmen ein, blinkt und steht bis 7 s', () => {
     const look = { palette: PALETTES.original, lang: 'de' as const, info: {}, holiday: 'halloween' as const, year: 2027 }
-    expect(HOLIDAY_MS).toBe(5000)
+    expect(HOLIDAY_MS).toBe(7000)
     expect(introFrame(90, 60, 1500, look)?.greeting?.text).toBe('')
     expect(introFrame(90, 60, 2800, look)?.greeting?.text).toBe('☾  Fröhliches Halloween!  ☾')
     expect(introFrame(90, 60, 2800, look)?.greeting?.width).toBe(31)
-    expect(introFrame(90, 60, 4900, look)?.greeting?.text).toBe('☾  Fröhliches Halloween!  ☾')
+    expect(introFrame(90, 60, 6900, look)?.greeting?.text).toBe('☾  Fröhliches Halloween!  ☾')
     expect(introFrame(90, 60, HOLIDAY_MS, look)).toBeUndefined()
     const lit = (ms: number) => introFrame(90, 60, ms, look)?.greeting?.lit
     expect([GREETING_FROM, GREETING_FROM + GREETING_BLINK, GREETING_FROM + 2 * GREETING_BLINK].map(lit)).toEqual([true, false, true])

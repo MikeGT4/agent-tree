@@ -6,7 +6,7 @@ export type Holiday = 'christmas' | 'newyear' | 'halloween' | 'easter' | 'advent
 
 export const HOLIDAY_COLS = 21
 export const HOLIDAY_ROWS = 17
-export const HOLIDAY_MS = 5000
+export const HOLIDAY_MS = 7000
 export const GREETING_BLINK = 400
 export const GREETING_FROM = 1800
 export const GREETING_STEP = 35
