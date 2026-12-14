@@ -56,18 +56,25 @@ function centered(text: string, width: number): string {
   return shown ? ' '.repeat(Math.max(0, Math.floor((width - [...shown].length) / 2))) + shown : ''
 }
 
+function linesBesideScene(width: number, total: number, wanted: number): number {
+  for (let kept = wanted; kept >= 0; kept--) if (holidayLayout(width, total - kept - 4)) return kept
+  return wanted
+}
+
 export function introFrame(width: number, height: number | undefined, ms: number, look: IntroLook): IntroFrame | undefined {
   const total = height ?? INTRO_ROWS
   if (width < INTRO_MIN.cols || total < INTRO_MIN.rows || ms >= (look.holiday ? HOLIDAY_MS : INTRO_MS)) return undefined
   const w = wordsFor(look.lang)
-  const lines = introLines(look.info, w)
+  const allLines = introLines(look.info, w)
+  const kept = look.holiday ? linesBesideScene(width, total, allLines.length) : allLines.length
+  const lines = allLines.slice(0, kept)
   const scene = look.holiday ? holidayLayout(width, total - lines.length - 4) : undefined
-  if (!scene && ms >= INTRO_MS) return undefined
-  const canvasRows = total - lines.length - (scene ? 4 : 3)
+  if (!scene && !look.holiday && ms >= INTRO_MS) return undefined
+  const canvasRows = total - lines.length - (look.holiday ? 4 : 3)
   const layout = scene ?? logoLayout(width, canvasRows)
   if (!layout) return undefined
   const rows = scene && look.holiday ? holidayRows(look.holiday, ms, scene, width, canvasRows) : logoRows(ms, layout, width, canvasRows)
-  const greetingText = scene && look.holiday ? w.holidayGreeting(look.holiday, look.year ?? 0) : undefined
+  const greetingText = look.holiday ? w.holidayGreeting(look.holiday, look.year ?? 0) : undefined
   const greetingChars = ms < GREETING_FROM ? 0 : Math.floor((ms - GREETING_FROM) / GREETING_STEP) + 1
   const titleChars = Math.max(0, Math.min(INTRO_TITLE.length, Math.floor((ms - TITLE_FROM) / TITLE_STEP)))
   const shownLines = ms < GROW_TO ? 0 : Math.min(lines.length, Math.floor((ms - GROW_TO) / LINE_STEP) + 1)

@@ -85,7 +85,21 @@ describe('Feiertage', () => {
     expect(introFrame(90, 60, 1500, look)?.greeting?.trim()).toBe('')
     expect(introFrame(90, 60, 2600, look)?.greeting?.trim()).toBe('Fröhliches Halloween!')
     expect(introFrame(90, 60, HOLIDAY_MS, look)).toBeUndefined()
-    expect(introFrame(40, 30, 2600, look)).toBeUndefined()
-    expect(introFrame(40, 30, 1200, look)?.greeting).toBeUndefined()
+    expect(introFrame(40, 30, 2600, look)?.greeting?.trim()).toBe('Fröhliches Halloween!')
+    expect(introFrame(40, 30, HOLIDAY_MS, look)).toBeUndefined()
+  })
+
+  test('in einer niedrigen Leiste weichen die Infozeilen der Szene, der Gruß bleibt', () => {
+    const info = { model: 'Opus 5.5', effort: 'High', advisor: 'Opus', subAgents: 'Opus', limits: 'Woche 52 %' }
+    const look = { palette: PALETTES.original, lang: 'de' as const, info, holiday: 'advent3' as const, year: 2027 }
+    const lit = (frame: ReturnType<typeof introFrame>) => (frame?.rows ?? []).flat().filter(run => run.color === '#7BE396').length
+    for (const height of [22, 23, 24, 25, 26]) {
+      const frame = introFrame(66, height, 2900, look)
+      expect(frame?.greeting?.trim()).toBe('Einen schönen 3. Advent!')
+      expect(frame?.rows.length).toBeGreaterThanOrEqual(HOLIDAY_SMALL.height)
+      expect(lit(frame)).toBeGreaterThan(0)
+    }
+    expect(introFrame(66, 40, 2900, look)?.lines.filter(Boolean).length).toBe(4)
+    expect(introFrame(66, 24, 2900, look)?.lines.filter(Boolean).length).toBeLessThan(4)
   })
 })

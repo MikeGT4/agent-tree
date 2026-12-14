@@ -2,7 +2,7 @@
 import { isNewer } from './update.ts'
 import type { Lang } from './words.ts'
 
-export const VERSION = '0.7.24'
+export const VERSION = '0.7.25'
 export const SEEN_VERSION_KEY = 'seenVersion'
 export const NOTICE_LINES = 3
 
@@ -77,6 +77,10 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
   '0.7.24': {
     de: ['Festliche Intros auch im Advent, an Nikolaus, Fastnacht und Valentinstag'],
     en: ['Festive intros in Advent and on St. Nicholas, Carnival and Valentine’s Day'],
+  },
+  '0.7.25': {
+    de: ['Festliches Intro jetzt auch in niedrigen Fenstern, mit Gruß'],
+    en: ['Festive intro now shows in short windows too, with its greeting'],
   },
 }
 
