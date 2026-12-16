@@ -9,6 +9,18 @@
 </p>
 
 <p align="center">
+  <a href="https://alternativeto.net/software/agent-tree/about/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/alternativeto-dark.svg"><img src="docs/brand/alternativeto-light.svg" alt="Agent Tree on AlternativeTo" width="159" height="54"></picture></a>
+  <a href="https://www.saashub.com/digitalroots-agent-tree"><img src="https://cdn-b.saashub.com/img/badges/approved-color.png?v=1" alt="Agent Tree on SaaSHub" width="162" height="54"></a>
+</p>
+
+<p align="center">
+  <a href="https://devhunt.org/tool/agent-tree"><img src="https://img.shields.io/badge/listed_on-DevHunt-b4531a?style=for-the-badge&amp;labelColor=1f2328" alt="listed on DevHunt"></a>
+  <a href="https://www.uneed.best/tool/agent-tree"><img src="https://img.shields.io/badge/listed_on-Uneed-6f42c1?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Uneed"></a>
+  <a href="https://www.libhunt.com/r/agent-tree"><img src="https://img.shields.io/badge/listed_on-LibHunt-2f7f62?style=for-the-badge&amp;labelColor=1f2328" alt="listed on LibHunt"></a>
+  <a href="https://github.com/slavakurilyak/awesome-ai-agents"><img src="https://img.shields.io/badge/listed_on-Awesome_AI_Agents-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Awesome AI Agents"></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/MikeGT4/agent-tree/stargazers"><img src="https://img.shields.io/github/stars/MikeGT4/agent-tree?style=for-the-badge&amp;labelColor=1f2328&amp;label=stars&amp;color=96591f" alt="stars"></a>
   <a href="https://github.com/MikeGT4/agent-tree/releases/latest"><img src="https://img.shields.io/github/v/release/MikeGT4/agent-tree?style=for-the-badge&amp;labelColor=1f2328&amp;label=release&amp;color=2f5f8f" alt="release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MikeGT4/agent-tree?style=for-the-badge&amp;labelColor=1f2328&amp;label=license&amp;color=59636e" alt="license"></a>

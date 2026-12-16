@@ -2,7 +2,7 @@
 import { isNewer } from './update.ts'
 import type { Lang } from './words.ts'
 
-export const VERSION = '0.7.27'
+export const VERSION = '0.7.28'
 export const SEEN_VERSION_KEY = 'seenVersion'
 export const NOTICE_LINES = 3
 
@@ -89,6 +89,10 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
   '0.7.27': {
     de: ['Das Festtags-Intro bleibt länger stehen'],
     en: ['The festive intro stays on screen longer'],
+  },
+  '0.7.28': {
+    de: ['Das Festtags-Bild bleibt noch zwei Sekunden länger stehen'],
+    en: ['The festive picture stays two more seconds'],
   },
 }
 
