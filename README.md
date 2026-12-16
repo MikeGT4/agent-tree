@@ -28,6 +28,22 @@ Inside a session: `/plugin install agent-tree --marketplace MikeGT4/agent-tree`
 
 Needs Claude Code 2.1.292+, tested with 2.1.328.
 
+## Keys
+
+| Key | Action |
+|---|---|
+| `ctrl+x`, then `tab` | Move the focus into the pane |
+| `Tab`, `Enter` | Go to the next box or button, open it |
+| `s` | Stop the selected sub-agent |
+| `e` | Model and effort of the main session |
+| `m` | Model and effort for new sub-agents |
+| `0` to `5` | Choose a model or effort level in the open menu |
+| `a` | Change the look |
+| `f` | Fast mode on or off, where available |
+| `x` | Close the open menu |
+
+The mouse works too: click a box, and its buttons let you stop the agent, write to it or switch its model.
+
 ## What it runs
 
 Once a day it reads the latest version from raw.githubusercontent.com and, if newer, runs `plugin update agent-tree`. Beyond that it sends only the tasks for a local model you set ([PRIVACY.md](PRIVACY.md)).

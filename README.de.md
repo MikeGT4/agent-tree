@@ -28,6 +28,22 @@ In einer Sitzung: `/plugin install agent-tree --marketplace MikeGT4/agent-tree`
 
 Braucht Claude Code 2.1.292+, getestet mit 2.1.328.
 
+## Tasten
+
+| Taste | Wirkung |
+|---|---|
+| `Strg+X`, dann `Tab` | Fokus in die Leiste setzen |
+| `Tab`, `Enter` | zum nächsten Kasten oder Knopf, öffnen |
+| `s` | gewählten Unteragenten stoppen |
+| `e` | Modell und Denkstufe der Hauptsitzung |
+| `m` | Modell und Denkstufe für neue Unteragenten |
+| `0` bis `5` | Modell oder Denkstufe im offenen Menü wählen |
+| `a` | Aussehen ändern |
+| `f` | Fast Mode an oder aus, wo verfügbar |
+| `x` | offenes Menü schließen |
+
+Die Maus geht auch: Klick auf einen Kasten, dann kannst du über seine Knöpfe den Agenten stoppen, ihm schreiben oder sein Modell wechseln.
+
 ## Was es ausführt
 
 Einmal am Tag liest es die neueste Version von raw.githubusercontent.com und startet bei einer neueren `plugin update agent-tree`. Sonst sendet es nur die Aufgaben an ein lokales Modell, das du einträgst ([PRIVACY.md](PRIVACY.md)).
