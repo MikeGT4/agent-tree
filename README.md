@@ -1,8 +1,18 @@
-# Agent Tree
+<h1 align="center">Agent Tree</h1>
 
-[Deutsch](README.de.md)
+<p align="center"><b>A side pane for Claude Code that shows a session's agents as a live tree.</b></p>
 
-A side pane for Claude Code that shows a session's agents as a live tree.
+<p align="center">English · <a href="README.de.md">Deutsch</a></p>
+
+<p align="center">
+  <a href="https://peerlist.io/mikepollow/project/agent-tree"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/peerlist-dark.svg"><img src="docs/brand/peerlist-light.svg" alt="Peerlist Launchpad: rank 17 of 400 projects" width="281" height="90"></picture></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/MikeGT4/agent-tree/stargazers"><img src="https://img.shields.io/github/stars/MikeGT4/agent-tree?style=for-the-badge&amp;labelColor=1f2328&amp;label=stars&amp;color=96591f" alt="stars"></a>
+  <a href="https://github.com/MikeGT4/agent-tree/releases/latest"><img src="https://img.shields.io/github/v/release/MikeGT4/agent-tree?style=for-the-badge&amp;labelColor=1f2328&amp;label=release&amp;color=2f5f8f" alt="release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MikeGT4/agent-tree?style=for-the-badge&amp;labelColor=1f2328&amp;label=license&amp;color=59636e" alt="license"></a>
+</p>
 
 Stop and correct running sub-agents, switch model and effort for them and the main session, toggle the advisor, change the look, watch your limits.
 

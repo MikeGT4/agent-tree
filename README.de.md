@@ -1,8 +1,18 @@
-# Agent Tree
+<h1 align="center">Agent Tree</h1>
 
-[English](README.md)
+<p align="center"><b>Seitenleiste für Claude Code, die die Agenten einer Sitzung als lebenden Baum zeigt.</b></p>
 
-Seitenleiste für Claude Code, die die Agenten einer Sitzung als lebenden Baum zeigt.
+<p align="center"><a href="README.md">English</a> · Deutsch</p>
+
+<p align="center">
+  <a href="https://peerlist.io/mikepollow/project/agent-tree"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/peerlist-de-dark.svg"><img src="docs/brand/peerlist-de-light.svg" alt="Peerlist Launchpad: Platz 17 von 400 Projekten" width="281" height="90"></picture></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/MikeGT4/agent-tree/stargazers"><img src="https://img.shields.io/github/stars/MikeGT4/agent-tree?style=for-the-badge&amp;labelColor=1f2328&amp;label=Sterne&amp;color=96591f" alt="Sterne"></a>
+  <a href="https://github.com/MikeGT4/agent-tree/releases/latest"><img src="https://img.shields.io/github/v/release/MikeGT4/agent-tree?style=for-the-badge&amp;labelColor=1f2328&amp;label=Version&amp;color=2f5f8f" alt="Version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/MikeGT4/agent-tree?style=for-the-badge&amp;labelColor=1f2328&amp;label=Lizenz&amp;color=59636e" alt="Lizenz"></a>
+</p>
 
 Laufende Unteragenten stoppen und korrigieren, Modell und Denkstufe wechseln, auch für die Hauptsitzung, den Berater umschalten, das Aussehen ändern, die Limits sehen.
 
