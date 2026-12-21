@@ -18,6 +18,8 @@
   <a href="https://www.uneed.best/tool/agent-tree"><img src="https://img.shields.io/badge/bei-Uneed-6f42c1?style=for-the-badge&amp;labelColor=1f2328" alt="Agent Tree bei Uneed"></a>
   <a href="https://www.libhunt.com/r/agent-tree"><img src="https://img.shields.io/badge/bei-LibHunt-2f7f62?style=for-the-badge&amp;labelColor=1f2328" alt="Agent Tree bei LibHunt"></a>
   <a href="https://github.com/slavakurilyak/awesome-ai-agents"><img src="https://img.shields.io/badge/bei-Awesome_AI_Agents-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="Agent Tree bei Awesome AI Agents"></a>
+  <a href="https://github.com/karanb192/awesome-claude-code-mods"><img src="https://img.shields.io/badge/bei-Awesome%20Claude%20Code%20Mods-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="Agent Tree bei Awesome Claude Code Mods"></a>
+  <a href="https://github.com/hamzafer/claude-code-mods"><img src="https://img.shields.io/badge/bei-Claude%20Code%20Mods-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="Agent Tree bei Claude Code Mods"></a>
 </p>
 
 <p align="center">
