@@ -20,6 +20,7 @@
   <a href="https://github.com/slavakurilyak/awesome-ai-agents"><img src="https://img.shields.io/badge/listed_on-Awesome_AI_Agents-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Awesome AI Agents"></a>
   <a href="https://github.com/karanb192/awesome-claude-code-mods"><img src="https://img.shields.io/badge/listed_on-Awesome%20Claude%20Code%20Mods-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Awesome Claude Code Mods"></a>
   <a href="https://github.com/hamzafer/claude-code-mods"><img src="https://img.shields.io/badge/listed_on-Claude%20Code%20Mods-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Claude Code Mods"></a>
+  <a href="https://github.com/jamesmurdza/awesome-ai-devtools"><img src="https://img.shields.io/badge/listed_on-Awesome%20AI%20Devtools-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Awesome AI Devtools"></a>
 </p>
 
 <p align="center">
