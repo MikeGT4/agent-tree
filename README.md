@@ -31,7 +31,9 @@
 
 Stop and correct running sub-agents, switch model and effort for them and the main session, change the look, watch your limits.
 
-See how long your prompt cache lasts, which terminal waits for you, and up to 64 agents at a glance. Close to auto-compact, the pane shows how many tokens are left; one click compacts now. From ten agents on, the boxes turn into a list with task and context, plus the current step where there is room.
+**Back from a break?** Claude Code keeps your conversation in a prompt cache, for one hour on a subscription and usually five minutes otherwise. Once that time is up, your next message reads the whole context again, which costs tokens and time. Agent Tree counts down the minutes left, so you can send that message or compact before the cache is gone.
+
+See which terminal waits for you, and up to 64 agents at a glance. Close to auto-compact, the pane shows how many tokens are left; one click compacts now. From ten agents on, the boxes turn into a list with task and context, plus the current step where there is room.
 
 Why is the advisor button gone? Claude Code itself turns the advisor off on January 5, 2027. According to its documentation it has been optimized to run without one and recommends a single strong model instead, which you still choose right in the pane.
 

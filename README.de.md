@@ -31,7 +31,9 @@
 
 Laufende Unteragenten stoppen und korrigieren, Modell und Denkstufe wechseln, auch für die Hauptsitzung, das Aussehen ändern, die Limits sehen.
 
-Sehen, wie lange der Prompt-Cache noch hält, welches Terminal auf dich wartet und bis zu 64 Agenten auf einen Blick. Kurz vor Auto-Compact zeigt die Leiste, wie viele Tokens noch bleiben; ein Klick verdichtet sofort. Ab zehn Agenten werden die Kästen zu einer Liste mit Aufgabe und Kontext, bei genug Breite auch mit dem laufenden Schritt.
+**Zurück aus der Pause?** Claude Code hält dein Gespräch in einem Prompt-Cache, im Abo eine Stunde, sonst meist fünf Minuten. Danach liest deine nächste Nachricht den ganzen Kontext neu ein, und das kostet Tokens und Zeit. Agent Tree zählt die restlichen Minuten herunter, damit du vorher noch schreiben oder verdichten kannst.
+
+Du siehst, welches Terminal auf dich wartet, und bis zu 64 Agenten auf einen Blick. Kurz vor Auto-Compact zeigt die Leiste, wie viele Tokens noch bleiben; ein Klick verdichtet sofort. Ab zehn Agenten werden die Kästen zu einer Liste mit Aufgabe und Kontext, bei genug Breite auch mit dem laufenden Schritt.
 
 Warum fehlt der Berater-Knopf? Claude Code schaltet den Berater am 5. Januar 2027 selbst ab. Laut seiner Dokumentation ist es inzwischen darauf ausgelegt, ohne Berater zu arbeiten, und empfiehlt stattdessen ein einziges starkes Modell. Das wählst du weiterhin direkt in der Leiste.
 
