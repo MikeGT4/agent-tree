@@ -41,9 +41,7 @@ Wahlweise gibt Claude Code einfache Aufgaben an dein [lokales Modell](docs/LOCAL
 
 ![Demo: Agenten als Baum, Stopp, Reiter Terminals](https://github.com/MikeGT4/agent-tree/releases/download/v0.8.0/agent-tree-demo.gif)
 
-https://github.com/user-attachments/assets/ae84d4ac-bdbd-45cb-a55b-3330a5ebf2e0
-
-Der Film zeigt Version 0.7.21, damals noch mit dem Berater-Kasten.
+https://github.com/user-attachments/assets/b1e21e45-14a7-4597-9be1-91063d19d8fa
 
 ## Installation
 

@@ -41,9 +41,7 @@ Optional: Claude Code hands simple tasks to your [local model](docs/LOCAL.md) (O
 
 ![Demo: live agent tree, stop, Terminals tab](https://github.com/MikeGT4/agent-tree/releases/download/v0.8.0/agent-tree-demo.gif)
 
-https://github.com/user-attachments/assets/ae84d4ac-bdbd-45cb-a55b-3330a5ebf2e0
-
-The film shows version 0.7.21, when the pane still had its advisor box.
+https://github.com/user-attachments/assets/7abbfafa-0316-44ba-918e-83868250015e
 
 ## Install
 
