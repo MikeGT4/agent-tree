@@ -21,6 +21,7 @@
   <a href="https://github.com/karanb192/awesome-claude-code-mods"><img src="https://img.shields.io/badge/listed_on-Awesome%20Claude%20Code%20Mods-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Awesome Claude Code Mods"></a>
   <a href="https://github.com/hamzafer/claude-code-mods"><img src="https://img.shields.io/badge/listed_on-Claude%20Code%20Mods-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Claude Code Mods"></a>
   <a href="https://github.com/jamesmurdza/awesome-ai-devtools"><img src="https://img.shields.io/badge/listed_on-Awesome%20AI%20Devtools-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Awesome AI Devtools"></a>
+  <a href="https://github.com/rohitg00/awesome-claude-code-toolkit"><img src="https://img.shields.io/badge/listed_on-Awesome%20Claude%20Code%20Toolkit-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Awesome Claude Code Toolkit"></a>
   <a href="https://toolindex.org/"><img src="https://img.shields.io/badge/listed_on-ToolIndex-3d3a38?style=for-the-badge&amp;labelColor=1f2328" alt="Listed in ToolIndex"></a>
 </p>
 
