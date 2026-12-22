@@ -33,7 +33,7 @@ Laufende Unteragenten stoppen und korrigieren, Modell und Denkstufe wechseln, au
 
 Sehen, wie lange der Prompt-Cache noch hält, welches Terminal auf dich wartet und bis zu 64 Agenten auf einen Blick. Kurz vor Auto-Compact zeigt die Leiste, wie viele Tokens noch bleiben; ein Klick verdichtet sofort. Ab zehn Agenten werden die Kästen zu einer Liste mit Aufgabe und Kontext, bei genug Breite auch mit dem laufenden Schritt.
 
-Der Berater-Kasten entfällt: Claude Code stellt den Berater im Januar 2027 ein.
+Warum fehlt der Berater-Knopf? Claude Code schaltet den Berater am 5. Januar 2027 selbst ab. Laut seiner Dokumentation ist es inzwischen darauf ausgelegt, ohne Berater zu arbeiten, und empfiehlt stattdessen ein einziges starkes Modell. Das wählst du weiterhin direkt in der Leiste.
 
 Tabs: ganzer Bericht jedes Agenten, Dateien, Verlauf, Kosten, andere Terminals.
 

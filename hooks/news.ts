@@ -88,8 +88,8 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
     en: ['The festive picture stays two more seconds'],
   },
   '0.8.0': {
-    de: ['Prompt-Cache und Auto-Compact im Blick, c verdichtet sofort', 'Fenster: ein ! zeigt, welches Terminal auf dich wartet', 'Neue Stile: Rund, Doppelt, Schatten; der Berater-Kasten entfällt'],
-    en: ['Prompt cache and auto-compact in view, c compacts right away', 'Terminals: a ! shows which terminal is waiting for you', 'New styles: Round, Double, Shadow; the advisor box is gone'],
+    de: ['Prompt-Cache und Auto-Compact im Blick, c verdichtet sofort', 'Berater-Knopf weg: Claude Code schaltet den Berater am 5.1.2027 ab', 'Fenster mit ! wartet auf dich; neue Stile Rund, Doppelt, Schatten'],
+    en: ['Prompt cache and auto-compact in view, c compacts right away', 'Advisor button gone: Claude Code turns it off on January 5, 2027', 'A ! marks a waiting terminal; new styles Round, Double, Shadow'],
   },
 }
 

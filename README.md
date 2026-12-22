@@ -33,7 +33,7 @@ Stop and correct running sub-agents, switch model and effort for them and the ma
 
 See how long your prompt cache lasts, which terminal waits for you, and up to 64 agents at a glance. Close to auto-compact, the pane shows how many tokens are left; one click compacts now. From ten agents on, the boxes turn into a list with task and context, plus the current step where there is room.
 
-The advisor box is gone: Claude Code is retiring the advisor in January 2027.
+Why is the advisor button gone? Claude Code itself turns the advisor off on January 5, 2027. According to its documentation it has been optimized to run without one and recommends a single strong model instead, which you still choose right in the pane.
 
 Tabs: full reports, files, log, cost, terminals.
 
