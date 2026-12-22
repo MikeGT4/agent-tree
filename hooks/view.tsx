@@ -2,7 +2,6 @@
 import type { Elements, RenderChildren } from 'claude-code'
 
 import type {
-  AgentTreeAdvisorCall,
   AgentTreeCorrectionState,
   AgentTreeGroup,
   AgentTreeLimit,
@@ -43,8 +42,9 @@ import {
   fmtTokens,
   groups,
   modelLabel,
-  advisorBelowMain,
+  cacheState,
   phaseOf,
+  compactDue,
   resetTime,
   typeLabel,
   hasClash,
@@ -54,10 +54,12 @@ import {
   TABS,
 } from './model.ts'
 import type { Feedback } from './model.ts'
-import { LOOK_OPTIONS, LOOK_ROWS, PALETTES, PARTS, STYLES, frameEdges, isLookChoice, isPart, lightColor, lookFrom, partShown, restyleLine, statusColor } from './looks.ts'
+import { DEFAULT_LOOK, LOOK_OPTIONS, LOOK_ROWS, PALETTES, PARTS, STYLES, frameEdges, isLookChoice, isPart, lightColor, lookFrom, partShown, restyleLine, statusColor } from './looks.ts'
 import type { Glyphs, LookRow, Palette } from './looks.ts'
-import { WORDS, activityText, familyOr, helpItems, logLine, lookOptionLabel, toolText, wordsFor } from './words.ts'
+import { WORDS, activityText, familyOr, helpItems, logLine, lookOptionLabel, wordsFor } from './words.ts'
 import type { Lang, Words } from './words.ts'
+import { APP_PALETTE, cacheFacts, cacheTone, drawAppTabs, drawAppTree, drawGlance } from './app.tsx'
+import { waitingPeers } from './peers.ts'
 import { drawFiles, drawHelp, drawLog, drawReports, drawTabBar, drawTerminals, drawUsage, tabNames, tabRows } from './tabs.tsx'
 import type { PeerView } from './tabs.tsx'
 import type { LocalView } from './local.ts'
@@ -70,22 +72,34 @@ type Ui = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'> & Partial<Pick<E
 
 export const WIDE_FROM = 84
 export const TIGHT_BELOW = 36
-export const ADVISOR_WIDTH = 20
+export const SIDE_WIDTH = 20
 export const AGENT_WIDTH = 19
 export const AGENT_GAP = 2
 export const MAIN_WIDTH = 31
 export const BACK_WIDTH = 35
 export const MAX_GROUPS = 9
-export const MAX_ROWS = 12
+export const MAX_ROWS = 64
+export const FIELD_FROM = 10
+export const FIELD_CELLS = 64
+export const FIELD_LINE = 8
+export const TWO_LISTS_FROM = 94
+export const CACHE_ROWS = 7
 export const LOG_ROWS = 6
 export const MIN_LOG_ROWS = 2
-export const ADVISOR_ROWS = 4
-export const ADVISOR_BASE_ROWS = 15
-export const ADVISOR_COMPACT_ROWS = 4
 export const LEGEND_EFFORT_FROM = 60
 export const BAR_WIDTH = 15
 export const DETAIL_ROWS = 7
 export const LIGHT_SAMPLE = 9
+export const LIST_TIME = 7
+export const LIST_SHARE = 6
+export const LIST_BAR = 12
+export const LIST_TYPE = 15
+export const LIST_TYPE_SHORT = 10
+export const LIST_TYPE_FROM = 52
+export const LIST_STEP = 12
+export const CACHE_BAR_FROM = 52
+export const LIST_SHARE_FROM = 34
+export const LIST_BAR_FROM = 64
 
 const SIZE = { title: 'heading', detail: 'footnote', note: 'caption' } as const
 
@@ -128,10 +142,7 @@ export type TreeActions = {
   detail: (agentId: string) => void
   stop: (agentId: string) => void
   write: (agentId: string) => void
-  advisor: () => void
-  advisorMenu: () => void
   part: (part: AgentTreePart) => void
-  advisorPick: (name: string) => void
   fast: () => void
   look: () => void
   restyle: (row: LookRow, id: string) => void
@@ -146,19 +157,21 @@ export type TreeActions = {
   noteDrop: (mark: string) => void
   local: (what: string) => void
   localPick: (index: number) => void
+  compact: () => void
 }
 
 export type TreeLook = {
+  compacting?: boolean
   frame: number
   animate: boolean
   now?: number
   lang?: Lang
   actions?: TreeActions
   appearance?: AgentTreeLook
-  canAdvise?: boolean
-  advisorMenu?: AdvisorMenu
   colorScheme?: 'light' | 'dark'
   docked?: boolean
+  app?: 'pane' | 'glance'
+  hasMono?: boolean
   reports?: Record<string, AgentTreeReport>
   questions?: ReadonlyMap<number, string>
   tip?: number
@@ -168,19 +181,15 @@ export type TreeLook = {
   local?: LocalView
 }
 
-export type AdvisorMenu = { open: boolean; offer: readonly string[]; pick: string }
-
 export function pressKey(actions: TreeActions, key: string): boolean {
   const colon = key.indexOf(':')
   if (colon < 0) return false
   const kind = key.slice(0, colon)
   const rest = key.slice(colon + 1)
   if (key === 'picker:close' || key === 'detail:close' || key === 'look:close') actions.close()
-  else if (key === 'advisor:toggle') actions.advisor()
-  else if (key === 'advisor:menu') actions.advisorMenu()
-  else if (kind === 'advisorpick' && rest) actions.advisorPick(rest)
   else if (kind === 'lookpart' && isPart(rest)) actions.part(rest)
   else if (key === 'fast:toggle') actions.fast()
+  else if (key === 'compact:now') actions.compact()
   else if (key === 'star:off') actions.starOff()
   else if (kind === 'notetake' && rest) actions.noteTake(rest)
   else if (kind === 'local' && ['open', 'mode', 'search', 'guide', 'setup'].includes(rest)) actions.local(rest)
@@ -261,11 +270,10 @@ const GLYPH: Record<string, string> = {
 export function statusText(s: AgentTreeState, lang: Lang = 'de'): string | undefined {
   const w = wordsFor(lang)
   const c = counts(s)
-  if (c.running + c.done + c.failed + c.stopped === 0 && s.advisor.total === 0) return undefined
+  if (c.running + c.done + c.failed + c.stopped === 0) return undefined
   const parts = [`${w.agents} [${c.running}/${c.running + c.done + c.failed + c.stopped}]`]
   if (c.failed) parts.push(`${c.failed} ${w.status.failed}`)
   if (c.stopped) parts.push(`${c.stopped} ${w.status.stopped}`)
-  if (s.advisor.total) parts.push(`${w.advisorShort} [${s.advisor.total}×]`)
   if (s.main.percent !== undefined) parts.push(`${w.contextShort} [${w.percent(s.main.percent)}]`)
   if (s.main.costUsd !== undefined) parts.push(w.cost(s.main.costUsd))
   return parts.join(' · ')
@@ -278,8 +286,10 @@ export type RowPlanInput = {
   asRows: boolean
   perRow: number
   total: number
-  advisorRows: number
-  advisorHeld?: boolean
+  sideRows: number
+  sideHeld?: boolean
+  twoLists?: boolean
+  fieldRows?: number
   logHidden?: boolean
   earlier: boolean
   pickerRows?: number
@@ -292,7 +302,7 @@ export type RowPlanInput = {
   tabRows?: number
 }
 
-export type RowPlan = { shown: number; logRows: number; advisor?: false }
+export type RowPlan = { shown: number; logRows: number; perLine?: 1 | 2; side?: false }
 
 export const LIMIT_BAR = 8
 export const CONTEXT_BAR = 3
@@ -332,59 +342,64 @@ export function localRowsOf(local: LocalView | undefined, active: boolean, wide:
 }
 
 export function limitSegments(limits: readonly AgentTreeLimit[], w: Words, glyphs: Glyphs, width: number, now?: number): string[] {
-  const build = (bars: boolean) =>
+  const build = (bars: boolean, times = true) =>
     limits.map((l, i) => {
-      const reset = resetTime(l.kind, l.resetsAt, w.locale)
-      const parts = [w.limitKind(l.kind), ...(bars ? [limitBar(l.percent, glyphs.bar)] : []), w.percent(Math.round(l.percent)), ...(reset ? [w.limitReset(reset)] : []), ...(now !== undefined && restOf(l, now) !== undefined ? [w.limitRest(restText(restOf(l, now) ?? 0, w))] : [])]
+      const reset = times ? resetTime(l.kind, l.resetsAt, w.locale) : ''
+      const parts = [w.limitKind(l.kind), ...(bars ? [limitBar(l.percent, glyphs.bar)] : []), w.percent(Math.round(l.percent)), ...(reset ? [w.limitReset(reset)] : []), ...(times && now !== undefined && restOf(l, now) !== undefined ? [w.limitRest(restText(restOf(l, now) ?? 0, w))] : [])]
       return `${i ? ' · ' : ''}${parts.join(' ')}`
     })
-  const full = build(true)
-  return [...full.join('')].length <= width ? full : build(false)
+  const fits = (parts: string[]) => [...parts.join('')].length <= width
+  return [build(true), build(false)].find(fits) ?? build(false, false)
 }
 
-function treeRows(o: RowPlanInput, shown: number): number {
+function treeRows(o: RowPlanInput, shown: number, perLine: number | undefined): number {
   const top = 7 + 1
-  const label = Math.max(1, o.labelRows ?? 1)
+  const label = Math.max(1, o.labelRows ?? 1) + (o.fieldRows ?? 0)
   const later = o.earlier ? 1 : 0
   if (o.total === 0) return top + label + later
   const hidden = shown < o.total ? 1 : 0
   const back = 1 + 5 + hidden + later
-  if (o.asRows) return top + label + shown + back
-  const boxRows = Math.ceil(shown / o.perRow)
-  return top + 3 + label + (10 * boxRows - 1) + 1 + back
+  if (perLine !== undefined) return top + label + Math.ceil(shown / perLine) + back
+  return top + 3 + label + (10 * Math.ceil(shown / o.perRow) - 1) + 1 + back
 }
 
 const LOG_FRAME_ROWS = 4
+const LIST_ENOUGH = 8
 
-function usedRows(o: RowPlanInput, shown: number, logRows: number | undefined): number {
+type Layout = { shown: number; perLine?: 1 | 2 }
+
+function usedRows(o: RowPlanInput, layout: Layout, logRows: number | undefined): number {
   const header = 1 + (o.tabRows ?? 3) + (o.pickerRows ?? 0)
-  const tree = treeRows(o, shown)
-  const body = o.wide ? Math.max(o.advisorRows, tree) : o.advisorRows + tree
+  const tree = treeRows(o, layout.shown, layout.perLine)
+  const body = o.wide ? Math.max(o.sideRows, tree) : o.sideRows + tree
   const log = logRows === undefined ? 0 : LOG_FRAME_ROWS + logRows
   const foot = o.detailRows ? 0 : (o.limitRows ?? 0) + (o.helpRows ?? 0)
   return header + 1 + body + (o.actionRows ?? 0) + (o.hintRows ?? 0) + (o.detailRows ?? 0) + log + foot
 }
 
-function leanest(o: RowPlanInput, cap: number): number {
-  let best = cap
-  for (let candidate = cap - 1; candidate >= 1; candidate--) if (usedRows(o, candidate, undefined) < usedRows(o, best, undefined)) best = candidate
-  return best
+function layouts(o: RowPlanInput): Layout[] {
+  const boxes = !o.asRows && o.total <= MAX_GROUPS ? [{ shown: o.total }] : []
+  if (boxes.length && o.total <= o.perRow) return boxes
+  const cap = Math.min(o.total, MAX_ROWS)
+  const lines = (perLine: 1 | 2, from: number) => Array.from({ length: from }, (_, i): Layout => ({ shown: from - i, perLine }))
+  return [...boxes, ...(o.twoLists ? [{ shown: cap, perLine: 1 as const }, ...lines(2, cap)] : lines(1, cap))]
 }
 
 export function planRows(o: RowPlanInput): RowPlan {
-  const cap = Math.min(o.total, o.asRows ? MAX_ROWS : MAX_GROUPS)
-  if (o.height === undefined) return { shown: cap, logRows: o.logHidden ? 0 : LOG_ROWS }
+  const options = layouts(o)
+  const first = options[0] ?? { shown: 0 }
+  if (o.height === undefined) return { ...first, logRows: o.logHidden ? 0 : LOG_ROWS }
   const height = o.height
   const withLog = !o.detailRows && !o.logHidden
-  let shown = 0
-  for (let candidate = cap; candidate >= 1 && !shown; candidate--) {
-    if (usedRows(o, candidate, withLog ? MIN_LOG_ROWS : undefined) <= height) shown = candidate
-  }
-  if (!shown) shown = leanest(o, cap)
-  const rest = height - usedRows(o, shown, undefined)
+  const need = (layout: Layout, logRows?: number) => usedRows(o, layout, logRows)
+  const enough = Math.min(o.total, LIST_ENOUGH)
+  const beside = withLog ? options.find(layout => layout.shown >= enough && need(layout, MIN_LOG_ROWS) <= height) : undefined
+  const fitting = beside ?? options.find(layout => need(layout) <= height)
+  const chosen = fitting ?? options.reduce((best, layout) => (need(layout) < need(best) ? layout : best), first)
+  const rest = height - need(chosen)
   const logRows = withLog && rest > LOG_FRAME_ROWS ? Math.min(LOG_ROWS, rest - LOG_FRAME_ROWS) : 0
-  if (!o.wide && !o.advisorHeld && !logRows && usedRows(o, shown, undefined) > height) return { shown, logRows, advisor: false }
-  return { shown, logRows }
+  if (!o.wide && !o.sideHeld && !logRows && need(chosen) > height) return { ...chosen, logRows, side: false }
+  return { ...chosen, logRows }
 }
 
 function oddFloor(n: number): number {
@@ -518,9 +533,38 @@ function parentOf(s: AgentTreeState, n: AgentTreeNode): string | undefined {
   return parent ? typeLabel(parent.type) : '?'
 }
 
-function callPlace(call: AgentTreeAdvisorCall, w: Words): string {
-  return call.agentId === undefined ? w.fromMain : w.fromSub
+export type FieldRun = { status: AgentTreeStatus; text: string }
+
+export function fieldLines(nodes: readonly AgentTreeNode[], glyphs: Glyphs, perLine: number, gap = ''): FieldRun[][] {
+  return chunk(nodes, perLine).map(line => {
+    const runs: FieldRun[] = []
+    line.forEach((n, i) => {
+      const glyph = n.status === 'running' ? glyphs.marks.legend : glyphs.marks[n.status]
+      const last = runs.at(-1)
+      if (last && last.status === n.status) last.text += gap + glyph
+      else runs.push({ status: n.status, text: (i ? gap : '') + glyph })
+    })
+    return runs
+  })
 }
+
+export function fieldNodes(nodes: readonly AgentTreeNode[]): AgentTreeNode[] {
+  if (nodes.length <= FIELD_CELLS) return [...nodes]
+  const surplus = nodes.length - FIELD_CELLS
+  const dropped = new Set(nodes.filter(n => n.status !== 'running').slice(0, surplus))
+  return nodes.filter(n => !dropped.has(n)).slice(-FIELD_CELLS)
+}
+
+export function rightward(text: string, width: number): string {
+  const shown = clip(text, width)
+  return ' '.repeat(Math.max(0, width - [...shown].length)) + shown
+}
+
+function padded(text: string, width: number): string {
+  const shown = clip(text, width)
+  return shown + ' '.repeat(Math.max(0, width - [...shown].length))
+}
+
 
 export function pickerLines(name: string, width: number, lang: Lang = 'de', running = false): number {
   const w = wordsFor(lang)
@@ -619,7 +663,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
   const lang: Lang = look.lang ?? 'de'
   const w = wordsFor(lang)
   const appearance = lookFrom(look.appearance)
-  const palette = PALETTES[appearance.colors]
+  const palette = look.app && appearance.colors === DEFAULT_LOOK.colors ? APP_PALETTE : PALETTES[appearance.colors]
   const glyphs = STYLES[appearance.style]
   const light = lightColor(appearance)
   const spin = runningMark(look.frame, look.animate, glyphs.spinner)
@@ -629,16 +673,13 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
   const detail = s.detail
   const tight = height !== undefined && height < TIGHT_BELOW
   const wide = width >= WIDE_FROM && !tight
-  const showAdvisor = partShown(appearance, 'advisor')
+  const cache = s.main.cache
+  const showCache = cache !== undefined && partShown(appearance, 'cache')
   const showLocal = partShown(appearance, 'local')
-  const showSide = showAdvisor || (showLocal && look.local !== undefined && actions !== undefined)
+  const showLocalBox = showLocal && look.local !== undefined && actions !== undefined
   const tab = tabOf(s)
-  const names = tabNames(w.tabs, { ...(hasClash(s) ? { files: '⚠' } : {}), ...(hasNewReport(s) ? { reports: glyphs.marks.done } : {}), ...(look.peers?.clashes.length ? { terminals: '⚠' } : look.peers?.news.length ? { terminals: '●' } : {}) })
-  const treeWidth = Math.max(1, oddFloor(wide && showSide ? width - ADVISOR_WIDTH - 2 : width))
-  const perRow = Math.max(1, Math.floor((treeWidth + AGENT_GAP) / (AGENT_WIDTH + AGENT_GAP)))
-  const asRows = tight || perRow < 2
-  const mainWidth = Math.min(MAIN_WIDTH, treeWidth)
-  const backWidth = Math.min(BACK_WIDTH, treeWidth)
+  const waiting = waitingPeers(look.peers?.others ?? [], now)
+  const names = tabNames(w.tabs, { ...(hasClash(s) ? { files: '⚠' } : {}), ...(hasNewReport(s) ? { reports: glyphs.marks.done } : {}), ...(look.peers?.clashes.length ? { terminals: '⚠' } : waiting.length ? { terminals: '!' } : look.peers?.news.length ? { terminals: '●' } : {}) })
   const phase = phaseOf(s)
   const roundStart = s.main.roundStartedAt ?? 0
   const all = groups(s)
@@ -646,9 +687,28 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     g.kind === 'agent'
       ? endedSince(g, roundStart)
       : g.running === 0 && s.agents.some(n => n.workflowRunId === g.runId && (n.endedAt ?? 0) >= roundStart)
-  const current = all.filter(g => isRunning(g) || startOf(g) >= roundStart || endedThisRound(g))
+  const thisRound = all.filter(g => isRunning(g) || startOf(g) >= roundStart || endedThisRound(g))
+  const inRound = new Set(thisRound.map(g => (g.kind === 'agent' ? g.node.id : g.runId)))
+  const roundNodes = s.agents.filter(n => inRound.has(n.workflowRunId ?? n.id))
+  const crowded = roundNodes.length >= FIELD_FROM
+  const troubled = (g: AgentTreeGroup) => !isRunning(g) && (g.kind === 'agent' ? g.node.status === 'failed' : g.failed > 0)
+  const current = crowded ? [...thisRound.filter(isRunning), ...thisRound.filter(troubled), ...thisRound.filter(g => !isRunning(g) && !troubled(g))] : thisRound
+  const showSide = showCache || crowded || showLocalBox
+  const treeWidth = Math.max(1, oddFloor(wide && showSide ? width - SIDE_WIDTH - 2 : width))
+  const perRow = Math.max(1, Math.floor((treeWidth + AGENT_GAP) / (AGENT_WIDTH + AGENT_GAP)))
+  const asRows = tight || perRow < 2
+  const mainWidth = Math.min(MAIN_WIDTH, treeWidth)
+  const backWidth = Math.min(BACK_WIDTH, treeWidth)
+  const field = crowded ? fieldNodes(roundNodes) : []
+  const tally = counts({ ...s, agents: roundNodes })
+  const fieldCounts = [
+    { key: 'running', text: w.running(tally.running), color: palette.agent, n: tally.running },
+    { key: 'failed', text: w.failedCount(tally.failed), color: palette.failed, n: tally.failed },
+    { key: 'done', text: `${tally.done} ${w.done}`, color: palette.done, n: tally.done },
+    { key: 'stopped', text: `${tally.stopped} ${w.status.stopped}`, color: palette.dim, n: tally.stopped },
+  ].filter(c => c.n > 0)
+  const fieldCardRows = crowded ? 3 + Math.ceil(field.length / FIELD_LINE) + fieldCounts.length : 0
   const earlier = all.length - current.length
-  const recentCalls = s.advisor.calls.slice(-ADVISOR_ROWS)
   const pickerTarget = choices.picker
   const pickerNode = pickerTarget && pickerTarget !== NEW_AGENTS ? s.agents.find(n => n.id === pickerTarget) : undefined
   const pickerName = pickerTarget === NEW_AGENTS ? w.newAgents : pickerNode ? `${typeLabel(pickerNode.type)} · ${pickerNode.description}` : '?'
@@ -730,13 +790,15 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     asRows,
     perRow,
     total: current.length,
-    advisorRows: (showAdvisor ? (wide ? ADVISOR_BASE_ROWS + recentCalls.length : ADVISOR_COMPACT_ROWS) + (actions && look.advisorMenu?.open ? (wide ? look.advisorMenu.offer.length : 1) : 0) : 0) + (showLocal ? localRowsOf(look.local, actions !== undefined, wide) : 0),
+    sideRows: (showCache ? (wide ? CACHE_ROWS : 1) : 0) + (wide ? fieldCardRows : 0) + (showLocal ? localRowsOf(look.local, actions !== undefined, wide) : 0),
+    fieldRows: crowded && !wide ? 1 + Math.ceil(field.length / treeWidth) : 0,
+    twoLists: treeWidth >= TWO_LISTS_FROM,
     logHidden: !partShown(appearance, 'log'),
-    advisorHeld: actions !== undefined && (look.local?.open === true || look.advisorMenu?.open === true),
+    sideHeld: actions !== undefined && look.local?.open === true,
     earlier: earlier > 0,
     pickerRows: (pickerTarget && actions ? 1 + (pickerTarget === MAIN ? mainPickerLines(width, lang, s.main.modelOffer) : pickerLines(pickerName, width, lang, pickerTarget !== NEW_AGENTS)) : 0) + (s.lookOpen && actions ? lookLines(width, lang) : 0),
     detailRows: detailNode && actions ? DETAIL_ROWS : 0,
-    helpRows: tight ? 0 : 1,
+    helpRows: tight && !look.compacting && !compactDue(s, now) ? 0 : 1,
     limitRows: s.main.limits?.length && partShown(appearance, 'limits') ? 1 : 0,
     actionRows,
     hintRows,
@@ -768,10 +830,6 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
   const rest = current.filter(g => !shown.includes(g))
   const hiddenRunning = rest.filter(isRunning).length
   const mainModel = modelLabel(s.main.model)
-  const advisorModel = modelLabel(s.advisor.model)
-  const agentsOnly = advisorBelowMain(s.advisor.model, s.main.model)
-  const lastCall = s.advisor.calls.at(-1)
-  const consulted = lastCall !== undefined && lastCall.at >= roundStart && roundStart > 0
   const legendEffort = width >= LEGEND_EFFORT_FROM
   const groupEnd = (g: AgentTreeGroup) => {
     if (g.kind === 'agent') return g.node.endedAt ?? now
@@ -931,7 +989,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
         {centered(n.description || ' ', inner)}
       </Text>,
       <Text key="box-activity" size={SIZE.detail} color={quietFor(n, now) !== undefined ? palette.warn : palette.dim}>
-        {centered(n.waiting && n.status === 'running' ? w.waitingForMessage : quietFor(n, now) !== undefined ? w.quiet(fmtShortDuration(quietFor(n, now) ?? 0)) : (activityText(n.lastTool, lang) ?? `${w.tools}: ${n.toolCount}`), inner)}
+        {centered(stepOf(n) ?? `${w.tools}: ${n.toolCount}`, inner)}
       </Text>,
       <Text key="box-status" size={SIZE.detail} color={levelColor(palette, filledShare, statusColor(palette, n.status))}>
         {centered(statusLine, inner)}
@@ -955,6 +1013,15 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     )
   }
 
+  const stepOf = (n: AgentTreeNode) => {
+    const still = quietFor(n, now)
+    if (n.waiting && n.status === 'running') return w.waitingForMessage
+    return still !== undefined ? w.quiet(fmtShortDuration(still)) : activityText(n.lastTool, lang)
+  }
+
+  const perLine = plan.perLine ?? 1
+  const listRoom = perLine === 1 ? treeWidth : Math.floor((treeWidth - 2) / 2)
+
   const agentRow = (g: AgentTreeGroup) => {
     if (g.kind === 'workflow') {
       const color = g.running > 0 ? palette.agent : g.failed > 0 ? palette.failed : palette.dim
@@ -968,43 +1035,73 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
               : `${glyphs.marks.stopped} ${w.status.stopped}`
       const wfTarget = `${WORKFLOW_PREFIX}${g.runId}`
       return (
-        <Box key={`wf:${g.runId}`} width={treeWidth}>
+        <Box key={`wf:${g.runId}`} width={listRoom} flexShrink={0}>
           {actions ? (
-            <Button key={`select:${wfTarget}`} plain label={clip(`${s.selected === wfTarget ? '▸ ' : ''}${state} · Workflow · ${g.size}`, treeWidth - 2)} onPress={() => actions.select(wfTarget)} />
+            <Button key={`select:${wfTarget}`} plain label={clip(`${s.selected === wfTarget ? '▸' : ' '}${state} · Workflow · ${g.size}`, listRoom)} onPress={() => actions.select(wfTarget)} />
           ) : (
             <Text color={color} wrap="truncate-end">
-              {`${state} · Workflow · ${g.size}`}
+              {` ${state} · Workflow · ${g.size}`}
             </Text>
           )}
         </Box>
       )
     }
     const n = g.node
-    const indent = parentOf(s, n) ? '↳ ' : ''
-    const share = n.status === 'running' ? contextPercent(n.contextTokens, windowOf(s, n)) : undefined
-    const size = share !== undefined ? ` · ${w.percent(share)}` : n.status === 'running' && n.contextTokens ? ` · ${fmtTokens(n.contextTokens, w.decimal)}` : ''
+    const running = n.status === 'running'
+    const chosenRow = s.selected === n.id
+    const share = running ? contextPercent(n.contextTokens, windowOf(s, n)) : undefined
     const mark = `${correctionGlyph(s, n.id)}${clashShown(s, n.id) ? '⚠' : ''}`
-    const text = `${s.selected === n.id ? '▸ ' : ''}${indent}${n.status === 'running' ? spin : statusMark(glyphs, n.status)} ${n.status === 'running' && (s.stopping ?? []).includes(n.id) ? w.stopping : w.status[n.status]}${mark ? ` ${mark}` : ''} · ${typeLabel(n.type)} · ${n.description}${size}`
+    const quiet = quietFor(n, now) !== undefined
+    const timeText = rightward(fmtShortDuration((n.endedAt ?? now) - n.startedAt), LIST_TIME)
+    const shareText = listRoom >= LIST_SHARE_FROM ? rightward(share !== undefined ? w.percent(share) : running && n.contextTokens ? fmtTokens(n.contextTokens, w.decimal) : '', LIST_SHARE) : ''
+    const barText = listRoom >= LIST_BAR_FROM ? ` ${timelineBar(startOf(g), groupEnd(g), spanFrom, spanTo, LIST_BAR, glyphs.bar)}` : ''
+    const typeText = `${parentOf(s, n) ? '↳ ' : ''}${typeLabel(n.type)}`
+    const room = Math.max(1, listRoom - 3 - LIST_TIME - [...shareText].length - [...barText].length)
+    const typeRoom = Math.min(room, listRoom >= LIST_TYPE_FROM ? LIST_TYPE : listRoom >= LIST_SHARE_FROM ? LIST_TYPE_SHORT : [...typeText].length)
+    const stopping = running && (s.stopping ?? []).includes(n.id)
+    const said = `${stopping ? `${w.stopping} ` : ''}${mark ? `${mark} ` : ''}${n.description}`
+    const shownType = padded(typeText, typeRoom)
+    const taskRoom = Math.max(0, room - typeRoom)
+    const step = running ? stepOf(n) : undefined
+    const stepRoom = taskRoom - [...said].length - 1
+    const shownStep = step && stepRoom >= LIST_STEP ? padded(` · ${step}`, stepRoom) : ''
+    const shownTask = padded(taskRoom > 0 ? ` ${said}` : '', taskRoom - [...shownStep].length)
+    const tint = statusColor(palette, n.status)
+    const line = (
+      <Text key="row" wrap="truncate-end">
+        <Text color={palette.main}>{chosenRow ? '▸' : ' '}</Text>
+        <Text color={tint}>{`${running ? spin : statusMark(glyphs, n.status)} `}</Text>
+        <Text bold={running || chosenRow} color={chosenRow ? palette.main : running ? palette.agent : n.status === 'failed' ? palette.failed : palette.dim}>{shownType}</Text>
+        <Text color={running ? undefined : palette.dim}>{shownTask}</Text>
+        {shownStep ? <Text color={quiet ? palette.warn : palette.dim}>{shownStep}</Text> : null}
+        {barText ? <Text color={tint}>{barText}</Text> : null}
+        {shareText ? <Text color={levelColor(palette, share, palette.dim)}>{shareText}</Text> : null}
+        <Text color={quiet ? palette.warn : palette.dim}>{timeText}</Text>
+      </Text>
+    )
     return (
-      <Box key={`ag:${n.id}`} width={treeWidth} flexDirection="row" columnGap={1}>
+      <Box key={`ag:${n.id}`} width={listRoom} flexShrink={0}>
         {actions ? (
-          <Button key={`select:${n.id}`} plain label={clip(text, treeWidth - 2)} onPress={() => actions.select(n.id)} />
+          <Button key={`select:${n.id}`} plain label={`${stopping ? w.stopping : w.status[n.status]}${mark ? ` ${mark}` : ''} · ${typeText} · ${n.description}`} onPress={() => actions.select(n.id)}>
+            {line}
+          </Button>
         ) : (
-          <Text color={statusColor(palette, n.status)} wrap="truncate-end">
-            {text}
-          </Text>
+          line
         )}
       </Box>
     )
   }
 
-  const arrowRow = (key: string, boxWidth: number, box: RenderChildren) => {
+  const cacheNow = cacheState(cache, now)
+  const cacheColor = cacheTone(cacheNow.kind, palette)
+
+  const arrowRow = (key: string, boxWidth: number, box: RenderChildren, fed = false) => {
     const side = Math.max(0, (treeWidth - boxWidth) / 2)
-    const arrow = wide && showAdvisor && side >= 3 ? `${glyphs.rail.h.repeat(side - 2)}${glyphs.rail.head} ` : ' '
+    const arrow = fed && wide && side >= 3 ? `${glyphs.rail.h.repeat(side - 2)}${glyphs.rail.head} ` : ' '
     return (
       <Box key={key} flexDirection="row" width={treeWidth}>
         <Box width={side} flexShrink={0} flexDirection="column" justifyContent="center" alignItems="flex-end">
-          <Text color={consulted ? palette.advisor : palette.dim}>{side > 0 ? arrow : ''}</Text>
+          <Text color={cacheNow.kind === 'warm' || cacheNow.kind === 'soon' ? palette.cache : palette.dim}>{side > 0 ? arrow : ''}</Text>
         </Box>
         {box}
         <Box width={side} flexShrink={0} />
@@ -1025,7 +1122,6 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
             {'AGENT TREE'}
             {mainModel ? <Text color={palette.main}>{` · ${mainModel.toUpperCase()} ${verb}`}</Text> : null}
             {s.codeMode ? <Text color={palette.dim}>{` · ${w.codeModeTag}`}</Text> : null}
-            {advisorModel && wide ? <Text color={agentsOnly ? palette.warn : palette.advisor}>{` · ${(agentsOnly ? w.advisorAgentsOnly : w.advisorOnCall)(advisorModel.toUpperCase())}`}</Text> : null}
           </Text>
         )}
       </Box>
@@ -1038,8 +1134,8 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
         {` ${w.main}${legendEffort && s.main.effort ? ` · ${s.main.effort}` : ''}   `}
         <Text color={palette.agent}>{glyphs.marks.legend}</Text>
         {` ${w.agents}${legendEffort && agentEffort ? ` · ${agentEffort}` : ''}   `}
-        <Text color={palette.advisor}>{glyphs.marks.legend}</Text>
-        {` ${w.advisor}`}
+        <Text color={palette.cache}>{glyphs.marks.legend}</Text>
+        {` ${w.cache}`}
       </Text>
     </Box>
   )
@@ -1198,7 +1294,35 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     </Text>
   )
 
-  const boxRows = chunk(shown, perRow)
+  const fieldLine = (runs: readonly FieldRun[], key: string) => (
+    <Text key={key}>
+      {runs.map((run, i) => (
+        <Text key={`${key}:${i}`} color={statusColor(palette, run.status)}>{run.text}</Text>
+      ))}
+    </Text>
+  )
+
+  const list = plan.perLine ? (
+    <Box key="rows" flexDirection="column" width={treeWidth}>
+      {chunk(shown, perLine).map((line, i) => (
+        <Box key={`line:${i}`} flexDirection="row" columnGap={2} width={treeWidth}>
+          {line.map(agentRow)}
+        </Box>
+      ))}
+    </Box>
+  ) : null
+  const fieldStrip =
+    crowded && !wide ? (
+      <Box key="field" flexDirection="column" alignItems="center" width={treeWidth}>
+        {fieldLines(field, glyphs, treeWidth).map((runs, i) => fieldLine(runs, `field:${i}`))}
+        <Text wrap="truncate-end">
+          {fieldCounts.map((c, i) => (
+            <Text key={`field-count:${c.key}`} color={c.color}>{`${i ? ' · ' : ''}${c.text}`}</Text>
+          ))}
+        </Text>
+      </Box>
+    ) : null
+  const boxRows = chunk(plan.perLine ? [] : shown, perRow)
   const frame = rowWidth(Math.max(1, boxRows[0]?.length ?? 1))
   const join = (frame - 1) / 2
   const centersOf = (row: readonly AgentTreeGroup[]) => rowCenters(row.length, (frame - rowWidth(row.length)) / 2)
@@ -1229,12 +1353,11 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
         </Box>
         {notes}
       </Box>
-    ) : asRows ? (
+    ) : list ? (
       <Box key="agents" flexDirection="column" alignItems="center">
         {delegationLabel}
-        <Box key="rows" flexDirection="column" width={treeWidth}>
-          {shown.map(agentRow)}
-        </Box>
+        {fieldStrip}
+        {list}
         <Text color={backMark === glyphs.node ? (light ?? palette.main) : palette.main}>{backMark}</Text>
         {arrowRow('back-row', backWidth, backBox)}
         {notes}
@@ -1242,6 +1365,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     ) : (
       <Box key="agents" flexDirection="column" alignItems="center">
         {delegationLabel}
+        {fieldStrip}
         <Text color={stemMid === glyphs.node ? (light ?? palette.agent) : palette.dim}>{stemMid}</Text>
         {flowText('split', connector(frame, centersOf(boxRows[0] ?? []), join, 'split', flowing ? look.frame * 2 : undefined), light ?? palette.agent)}
         <Text color={palette.agent}>{restyleLine(marks(frame, centersOf(boxRows[0] ?? []), '▼'), glyphs)}</Text>
@@ -1261,82 +1385,51 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
 
   const tree = (
     <Box key="tree" flexDirection="column" alignItems="center" width={treeWidth}>
-      {arrowRow('main-row', mainWidth, mainBox)}
+      {arrowRow('main-row', mainWidth, mainBox, showCache)}
       <Text color={stemTop === glyphs.node ? (light ?? palette.agent) : palette.dim}>{stemTop}</Text>
       {delegation}
     </Box>
   )
 
-  const advisorState = advisorModel ? advisorModel : w.off
-  const menu = look.advisorMenu
+  const { words: cacheWords, size: cacheSize, reason: cacheReason } = cacheFacts(s, now, w)
+  const cacheTtl = cache ? w.cacheTtl[cache.ttl] : ''
 
-  const railLine = (key: string, text: string, plain = false) => (
-    <Text key={key} size={SIZE.detail} wrap="truncate-end">
-      <Text color={palette.advisor} dimColor>{`${glyphs.rail.v} `}</Text>
-      <Text color={plain ? undefined : palette.dim}>{text || ' '}</Text>
-    </Text>
-  )
-
-  const advisorColumn = (
-    <Box key="advisor" width={ADVISOR_WIDTH} flexShrink={0} {...frameProps(palette.advisor)} flexDirection="column">
-      <Text bold size={SIZE.title} color={palette.advisor} wrap="truncate-end">
-        {w.advisorTitle}
+  const cardInner = SIDE_WIDTH - 2
+  const cacheCard = (
+    <Box key="cache" width={SIDE_WIDTH} flexShrink={0} {...frameProps(palette.cache)} flexDirection="column">
+      <Text wrap="truncate-end">
+        <Text bold size={SIZE.title} color={palette.cache}>{padded(w.cache, cardInner - [...cacheTtl].length)}</Text>
+        <Text color={palette.dim}>{cacheTtl}</Text>
       </Text>
-      {actions && look.canAdvise !== false && menu ? (
-        <Box key="advisor-menu-row" flexDirection="row">
-          {advisorModel ? null : <Text color={palette.advisor}>{`${w.off} · `}</Text>}
-          <Button key="advisor:menu" plain label={`${familyLabel(menu.pick)} ▾`} onPress={() => actions.advisorMenu()} />
-        </Box>
-      ) : (
-        <Text size={SIZE.detail} color={palette.advisor} wrap="truncate-end">
-          {advisorState}
-        </Text>
-      )}
-      {actions && menu?.open ? menu.offer.map(name => (
-        <Box key={`advisor-pick-row:${name}`} flexDirection="row">
-          <Button key={`advisorpick:${name}`} label={familyLabel(name)} variant={name === menu.pick && advisorModel ? 'primary' : undefined} onPress={() => actions.advisorPick(name)} />
-        </Box>
-      )) : null}
-      {actions && look.canAdvise !== false ? (
-        <Box key="advisor-toggle-row" flexDirection="row">
-          <Button key="advisor:toggle" plain label={advisorModel ? w.advisorOff : w.advisorOn} onPress={() => actions.advisor()} />
-        </Box>
-      ) : (
-        <Text size={SIZE.detail} color={agentsOnly ? palette.warn : palette.advisor} wrap="truncate-end">
-          {advisorModel ? (agentsOnly ? w.agentsOnly : w.onCall) : ' '}
-        </Text>
-      )}
-      {railLine('reads-0', w.reads[0])}
-      {railLine('reads-1', w.reads[1])}
-      {s.advisor.pending && advisorModel ? (
-        <Text key="gap-1" size={SIZE.detail} color={palette.warn} wrap="truncate-end">
-          {w.advisorPending(modelLabel(s.advisor.pending))}
-        </Text>
-      ) : actions && look.canAdvise !== false && agentsOnly && advisorModel ? (
-        <Text key="gap-1" size={SIZE.detail} color={palette.warn} wrap="truncate-end">
-          {w.agentsOnly}
-        </Text>
-      ) : (
-        railLine('gap-1', '')
-      )}
-      {railLine('calls', `${w.calls} ${s.advisor.total}`, true)}
-      {railLine('places', `${w.fromMain} ${s.advisor.fromMain} · ${w.fromSub} ${s.advisor.fromAgents}`)}
-      {railLine('last', lastCall ? `${w.last} ${clockTime(lastCall.at)}` : w.notAsked)}
-      {railLine('took', lastCall?.durationMs !== undefined ? `${w.duration} ${fmtShortDuration(lastCall.durationMs)}` : '')}
-      {railLine('gap-2', '')}
-      {recentCalls.map(call => (
-        <Box key={`adv:${call.id}`}>
-          <Text size={SIZE.detail} color={palette.advisor} wrap="truncate-end">
-            {`◆ ${clockTime(call.at)} ${callPlace(call, w)}`}
-          </Text>
-        </Box>
-      ))}
-      <Box key="advisor-fill" flexGrow={1} />
-      {railLine('writes-0', w.writes[0])}
-      {railLine('writes-1', w.writes[1])}
-      {frameParts('advisor', ADVISOR_WIDTH, palette.advisor)}
+      <Text size={SIZE.detail} color={cacheColor} wrap="truncate-end">{cacheWords}</Text>
+      <Text color={cacheColor}>{cellBar(cacheNow.percent, glyphs.bar, cardInner)}</Text>
+      <Text size={SIZE.detail} color={cacheNow.kind === 'cold' ? palette.warn : palette.dim} wrap="truncate-end">{cacheSize || ' '}</Text>
+      <Text size={SIZE.detail} color={palette.dim} wrap="truncate-end">{cacheReason || ' '}</Text>
+      {frameParts('cache', SIDE_WIDTH, palette.cache)}
     </Box>
   )
+
+  const cacheLine = (
+    <Box key="cache" width={width} justifyContent="center">
+      <Text wrap="truncate-end">
+        <Text color={palette.cache}>{`${w.cache} `}</Text>
+        <Text color={cacheColor}>{width >= CACHE_BAR_FROM && cacheNow.kind !== 'cold' ? `${cellBar(cacheNow.percent, glyphs.bar, LIMIT_BAR)} ${cacheWords}` : cacheWords}</Text>
+        {cacheSize ? <Text color={cacheNow.kind === 'cold' ? palette.warn : palette.dim}>{` · ${cacheSize}`}</Text> : null}
+        {cacheReason ? <Text color={palette.dim}>{` · ${cacheReason}`}</Text> : null}
+      </Text>
+    </Box>
+  )
+
+  const fieldCard = crowded ? (
+    <Box key="field" width={SIDE_WIDTH} flexShrink={0} {...frameProps(palette.agent)} flexDirection="column" alignItems="center">
+      <Text bold size={SIZE.title} color={palette.agent} wrap="truncate-end">{w.usageAgents(roundNodes.length)}</Text>
+      {fieldLines(field, glyphs, FIELD_LINE, ' ').map((runs, i) => fieldLine(runs, `field:${i}`))}
+      {fieldCounts.map(c => (
+        <Text key={`field-count:${c.key}`} size={SIZE.detail} color={c.color} wrap="truncate-end">{c.text}</Text>
+      ))}
+      {frameParts('field', SIDE_WIDTH, palette.agent)}
+    </Box>
+  ) : null
 
   const localView = look.local
   const localBox = (boxWidth: number) => {
@@ -1403,40 +1496,6 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
       </Box>
     )
   }
-
-  const advisorCompact = (
-    <Box key="advisor" width={width} {...frameProps(palette.advisor)} flexDirection="column">
-      <Box key="advisor-head" flexDirection="row" columnGap={1}>
-        <Box key="advisor-head-text" flexShrink={1}>
-          <Text color={palette.advisor} wrap="truncate-end">
-            {`${w.advisor} · ${advisorModel ? `${advisorModel} · ${agentsOnly ? w.agentsOnly : w.onCall}` : w.off} · ${w.calls} ${s.advisor.total}`}
-          </Text>
-        </Box>
-        {actions && look.canAdvise !== false && menu ? (
-          <Button key="advisor:menu" plain label={`${familyLabel(menu.pick)} ▾`} onPress={() => actions.advisorMenu()} />
-        ) : null}
-        {actions && look.canAdvise !== false ? (
-          <Button key="advisor:toggle" plain label={advisorModel ? w.advisorOff : w.advisorOn} onPress={() => actions.advisor()} />
-        ) : null}
-      </Box>
-      {actions && menu?.open ? (
-        <Box key="advisor-picks" flexDirection="row" flexWrap="wrap" columnGap={1}>
-          {menu.offer.map(name => (
-            <Button key={`advisorpick:${name}`} label={familyLabel(name)} variant={name === menu.pick && advisorModel ? 'primary' : undefined} onPress={() => actions.advisorPick(name)} />
-          ))}
-        </Box>
-      ) : null}
-      {s.advisor.pending && advisorModel ? (
-        <Text key="advisor-pending" size={SIZE.detail} color={palette.warn} wrap="truncate-end">
-          {w.advisorPending(modelLabel(s.advisor.pending))}
-        </Text>
-      ) : null}
-      <Text size={SIZE.detail} color={palette.dim} wrap="truncate-end">
-        {lastCall ? `${w.fromMain} ${s.advisor.fromMain} · ${w.fromSub} ${s.advisor.fromAgents} · ${w.last} ${clockTime(lastCall.at)}` : w.notAsked}
-      </Text>
-      {frameParts('advisor', width, palette.advisor)}
-    </Box>
-  )
 
   const pickerCurrent = pickerTarget === NEW_AGENTS ? choices.newAgents : pickerTarget ? choices.agents[pickerTarget] : undefined
   const effortCurrent = pickerTarget === NEW_AGENTS ? choices.newEffort : pickerTarget ? choices.efforts?.[pickerTarget] : undefined
@@ -1587,7 +1646,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
         </Box>
       ) : (
         <Text key="actions-hint" color={palette.dim} wrap="truncate-end">
-          {w.actionHint}
+          {plan.perLine ? w.actionHintRow : w.actionHint}
         </Text>
       )}
       {barButtons.length ? (
@@ -1660,11 +1719,59 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
       </Box>
     ) : null
 
-  if (tab !== 'tree') {
+  const due = compactDue(s, now)
+  const dueText = due ? (due.reason === 'near' ? w.compactIn(fmtTokens(due.left, w.decimal)) : w.compactCooling(due.minutes, fmtTokens(due.tokens, w.decimal))) : ''
+
+  const appInput = {
+    s,
+    nodes: roundNodes,
+    now,
+    w,
+    palette,
+    phase: w.phase[phase],
+    showCache,
+    limits: partShown(appearance, 'limits') ? limits.map(l => ({ key: l.kind, label: w.limitKind(l.kind), percent: l.percent, color: limitColor(palette, l.percent) })) : [],
+    waiting,
+    about: (n: AgentTreeNode) => ({ parent: parentOf(s, n), mark: `${correctionGlyph(s, n.id)}${clashShown(s, n.id) ? '⚠' : ''}`, isStopping: n.status === 'running' && (s.stopping ?? []).includes(n.id), ...(stepOf(n) ? { step: stepOf(n) ?? '' } : {}) }),
+    ...(actions ? { select: (id: string) => actions.select(id), pickMain: () => actions.pick(MAIN) } : {}),
+    controls: [pickNew, lookButton, fastButton].filter(Boolean),
+    ...(look.compacting ? { compactNote: w.compactBusy } : due ? { compactNote: dueText, ...(actions && !s.main.active ? { compact: () => actions.compact() } : {}) } : {}),
+  }
+  const compactRow = look.compacting ? (
+    <Text key="compact" size={SIZE.note} color={palette.cache} wrap="truncate-end">{w.compactBusy}</Text>
+  ) : due ? (
+    <Box key="compact" flexDirection="row" columnGap={1} width={width}>
+      <Box key="compact-text" flexShrink={1}>
+        <Text size={SIZE.note} color={palette.warn} wrap="truncate-end">{dueText}</Text>
+      </Box>
+      {actions && !s.main.active ? (
+        <Box key="compact-press" flexDirection="row" columnGap={1} flexShrink={0}>
+          <Text size={SIZE.note} color={palette.dim}>·</Text>
+          <Button key="compact:now" plain hotkey="c" label={w.compactNow} onPress={() => actions.compact()} />
+        </Box>
+      ) : null}
+    </Box>
+  ) : undefined
+
+  if (look.app === 'glance') return drawGlance(ui, appInput)
+  if (look.app && tab === 'tree') {
     return (
+      <Box flexDirection="column" rowGap={1} width="100%">
+        {drawAppTabs(ui, names, tab, palette, actions ? (id: AgentTreeTab) => actions.tab(id) : undefined)}
+        {pickerRow}
+        {lookRow}
+        {selection ? actionBar : null}
+        {detailBox}
+        {drawAppTree(ui, appInput)}
+      </Box>
+    )
+  }
+
+  if (tab !== 'tree') {
+    const page = (
       <Box flexDirection="column" width={width}>
-        {header}
-        {tabBar}
+        {look.app ? null : header}
+        {look.app ? null : tabBar}
         {tab === 'help' ? legend : null}
         {tab === 'help' ? drawHelp(ui, { s, width, palette, glyphs, w, lang, docked: look.docked, starAsk: look.starAsk === true, ...(actions && look.starAskClosable ? { starOff: () => actions.starOff() } : {}) }) : null}
         {tab === 'reports'
@@ -1694,10 +1801,20 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
               now,
               limits: (s.main.limits ?? []).map(l => ({ text: limitSegments([l], w, glyphs, width, now)[0] ?? '', color: limitColor(palette, l.percent) })),
               mainLine: `${contextLine(s, w)} · ${roundLine}`,
+              ...(s.main.compactAt ? { compactLine: w.compactAt(fmtTokens(s.main.compactAt, w.decimal)) } : {}),
               ...(look.local ? { local: look.local } : {}),
             })
           : null}
         {tab === 'log' ? drawLog(ui, { s, width, palette, glyphs, w, lang, ...(look.questions ? { questions: look.questions } : {}), ...(actions ? { filter: (source: string) => actions.logFilter(source), open: (turn: number) => actions.logOpen(turn), jump: (agentId: string) => actions.report(agentId) } : {}) }) : null}
+      </Box>
+    )
+    if (!look.app) return page
+    return (
+      <Box flexDirection="column" rowGap={1} width="100%">
+        {drawAppTabs(ui, names, tab, palette, actions ? (id: AgentTreeTab) => actions.tab(id) : undefined)}
+        <Box key="app-page" {...(look.hasMono ? { mono: true } : {})} flexDirection="column">
+          {page}
+        </Box>
       </Box>
     )
   }
@@ -1711,17 +1828,18 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
       {wide ? (
         <Box key="body" flexDirection="row" columnGap={2} marginTop={1}>
           {showSide ? (
-            <Box key="side" flexDirection="column" width={ADVISOR_WIDTH} flexShrink={0}>
-              {showAdvisor ? advisorColumn : null}
-              {localBox(ADVISOR_WIDTH)}
+            <Box key="side" flexDirection="column" width={SIDE_WIDTH} flexShrink={0}>
+              {showCache ? cacheCard : null}
+              {fieldCard}
+              {localBox(SIDE_WIDTH)}
             </Box>
           ) : null}
           {tree}
         </Box>
       ) : (
         <Box key="body" flexDirection="column" marginTop={1}>
-          {plan.advisor === false || !showAdvisor ? null : advisorCompact}
-          {plan.advisor === false ? null : localBox(width)}
+          {plan.side === false || !showCache ? null : cacheLine}
+          {plan.side === false ? null : localBox(width)}
           {tree}
         </Box>
       )}
@@ -1729,11 +1847,11 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
       {agentPicker ? pickerRow : null}
       {detailBox ?? (plan.logRows > 0 ? logBox : null)}
       {detailBox ? null : limitRow}
-      {tight || detailBox ? null : (
+      {detailBox ? null : compactRow ?? (tight ? null : (
         <Text key="help" size={SIZE.note} color={palette.dim} wrap="truncate-end">
           {look.tip !== undefined && w.tips.length ? (w.tips[look.tip % w.tips.length] ?? '') : helpLine(helpItems(w, s.main.fast !== undefined), width)}
         </Text>
-      )}
+      ))}
     </Box>
   )
 }

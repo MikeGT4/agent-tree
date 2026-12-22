@@ -12,15 +12,15 @@ import { SEEN_VERSION_KEY, VERSION, noticeFor } from './news.ts'
 import type { UpdateNotice } from './news.ts'
 import { introInfo } from './intro-model.ts'
 import { rowsOf, withScrollBar } from './scrollbar.tsx'
-import { PEER_BEAT_MS, changeNoted, crossClashes, folderOf, isForgotten, isMarkdown, isOpen, isPeerKey, peerKey, peerNews, peerOf } from './peers.ts'
-import type { Peer, PeerNews } from './peers.ts'
+import { PEER_BEAT_MS, PEER_LOOK_MS, changeNoted, crossClashes, folderOf, isForgotten, isMarkdown, isOpen, isPeerKey, peerKey, peerNews, peerOf, waitOf, waitingPeers, withStatus } from './peers.ts'
+import type { Peer, PeerNews, WaitReason } from './peers.ts'
 import { LOCAL_GUIDE_URL, LOCAL_KEY, LOCAL_SCHEMA, LOCAL_TOOL, candidatesOf, choiceOf, localAnswerOf, localAskOf, localBody, localDescriptionFor, localErrorOf, localSetup, modelsOf, nextMode, picksOf, setupOf, tallied } from './local.ts'
 import type { LocalChoice, LocalFound, LocalSetup, LocalTally, LocalView } from './local.ts'
 import type { LimitSample } from './model.ts'
 import type { PeerView } from './tabs.tsx'
 import type { IntroInfo } from './intro-model.ts'
 import { DEFAULT_LOOK, LOOK_OPTIONS, PALETTES, lookFrom, partToggled } from './looks.ts'
-import { checkForUpdate, UPDATE_KEY } from './update.ts'
+import { checkForUpdate, isNewer, UPDATE_KEY } from './update.ts'
 import type { UpdateHost } from './update.ts'
 import type { LookRow } from './looks.ts'
 import {
@@ -109,28 +109,29 @@ import {
   turnStarted,
   typeLabel,
   wasStopSent,
-  withAdvisorModel,
-  advisorInUse,
   withFast,
   withMainModel,
   withMainModels,
   withLimits,
-  advisorFamily,
-  advisorBelowMain,
-  advisorToTurnOn,
-  advisorOffer,
-  modelLabel,
+  cacheFrom,
+  lacksWindow,
+  windowsNoted,
+  withCache,
+  withCompactAt,
+  withContextOf,
+  compacted,
+  fmtTokens,
 } from './model.ts'
-import type { MainModels } from './model.ts'
+import type { CacheReading, MainModels } from './model.ts'
 import { drawTree, pressKey, statusText } from './view.tsx'
-import type { AdvisorMenu, TreeActions } from './view.tsx'
+import type { TreeActions } from './view.tsx'
 import { familyOr, lookChoice, lookOptionLabel, resolveLang, wordsFor } from './words.ts'
 import type { Lang } from './words.ts'
 
 const PANE = 'agent-tree'
 const COMMAND = 'agent-tree'
 const TITLE = 'Agent Tree'
-const SHAPE = 'agent-tree-1'
+const SHAPE = 'agent-tree-2'
 const LOOK_SHAPE = 'agent-tree-look-1'
 const LOOK_KEY = 'look'
 const LIGHT_LOOK_KEY = 'look:light'
@@ -184,14 +185,9 @@ let lang: Lang = 'en'
 let stoppingIds = new Set<string>()
 let codeMode = false
 let stopSentIds = new Set<string>()
-let lastAdvisor = 'opus'
-let advisorChosen = false
-let advisorMenuOpen = false
-let advisorWanted: string | undefined
 let saveWarned = false
 let colorScheme: 'light' | 'dark' | undefined
 let noticeShowing = false
-let advisorCommand = true
 let tip: number | undefined
 let starAsk = false
 let starAskClosable = false
@@ -211,6 +207,16 @@ let selfPeer: Peer | undefined
 let peers: Peer[] = []
 let peerBeat: Timer | undefined
 let peerPublishedAt = 0
+let peerLook: Timer | undefined
+let selfWaits: WaitReason | undefined
+let hasMono = false
+const CACHE_BEAT_MS = 60_000
+const COMPACT_SETTLE_MS = 500
+const MONO_FROM = '2.1.331'
+let cacheTimer: Timer | undefined
+let isCompacting = false
+const toldWaits: Map<string, WaitReason> = new Map()
+const askedWindows: Set<string> = new Set()
 const droppedNotes: Set<string> = new Set()
 const toldPeers: Set<string> = new Set()
 const limitSamples: Map<string, LimitSample[]> = new Map()
@@ -631,21 +637,101 @@ function noteQuestion(turn: number, text: string): void {
 async function catchUp($: EngineInterface, now: number, keep: number): Promise<void> {
   const list = await $.agent.list().catch(() => [])
   for (const entry of list) seen.add(entry.id)
-  await change($, s => trimmed(spent(synced(adopted(s, list, now), list, now), list), keep))
+  await change($, s => trimmed(windowsNoted(spent(synced(adopted(s, list, now), list, now), list), list), keep))
 }
 
 async function recordSpend($: EngineInterface): Promise<void> {
   const list = await $.agent.list().catch(() => [])
   const now = await clock($)
-  await change($, s => lifeSigns(spent(s, list), list, now))
+  await change($, s => lifeSigns(windowsNoted(spent(s, list), list), list, now))
+}
+
+async function windowRead($: EngineInterface, agentId: string): Promise<void> {
+  const s = await latest($)
+  if (!lacksWindow(s, agentId)) return
+  const mark = `${agentId}|${s.agents.find(n => n.id === agentId)?.model ?? ''}`
+  if (askedWindows.has(mark)) return
+  askedWindows.add(mark)
+  const list = await $.agent.list().catch(() => [])
+  await change($, t => windowsNoted(t, list))
+}
+
+async function cacheNoted($: EngineInterface, reading: CacheReading | undefined): Promise<void> {
+  const cache = cacheFrom(reading)
+  await change($, s => withCache(s, cache))
+  await cacheTimed($, cache?.expiresAt)
+}
+
+async function cacheTimed($: EngineInterface, expiresAt: number | undefined): Promise<void> {
+  const now = await clock($)
+  cacheTimer?.cancel()
+  cacheTimer = undefined
+  if (expiresAt === undefined) return
+  const left = expiresAt - now
+  if (left <= 0) return
+  try {
+    cacheTimer = $.clock.after(Math.min(left, CACHE_BEAT_MS) + 1, () => {
+      void cacheTicked($).catch(() => undefined)
+    })
+  } catch {
+    cacheTimer = undefined
+  }
+}
+
+async function cacheTicked($: EngineInterface): Promise<void> {
+  await redraw($)
+  const { cache } = (await latest($)).main
+  await cacheTimed($, cache?.expiresAt)
+}
+
+async function cacheRead($: EngineInterface): Promise<void> {
+  const usage = await $.session.usage().catch(() => undefined)
+  if (usage) await cacheNoted($, usage.promptCache)
+}
+
+async function thresholdRead($: EngineInterface): Promise<void> {
+  const usage = await $.session.usage({ breakdown: 'summary' })
+  const parts = usage.context.breakdown
+  await change($, s => withCompactAt(s, parts?.isAutoCompactEnabled ? parts.autoCompactThreshold : undefined))
+}
+
+async function compactedRead($: EngineInterface): Promise<number | undefined> {
+  const { context } = await $.session.usage({ breakdown: 'summary' })
+  const size = context.tokens ?? context.breakdown?.totalTokens
+  await change($, s => compacted(s, size))
+  return size
+}
+
+async function compactStart($: EngineInterface): Promise<void> {
+  if (isCompacting) return
+  isCompacting = true
+  const w = wordsFor(lang)
+  try {
+    const before = (await latest($)).main.contextTokens
+    await redraw($)
+    const done = await $.session.compact()
+    const size = (tokens: number | undefined) => (tokens ? fmtTokens(tokens, w.decimal) : '')
+    const left = done.skip === undefined ? await compactedRead($).catch(() => undefined) : undefined
+    $.ui.toast(done.skip === undefined ? w.compactDone(size(before), size(left)) : w.compactSkipped(done.skip))
+  } catch {
+    $.ui.toast(w.compactSkipped(''))
+  } finally {
+    isCompacting = false
+    await redraw($)
+  }
+}
+
+async function monoRead($: EngineInterface): Promise<void> {
+  const { version } = await $.session.version()
+  hasMono = !isNewer(MONO_FROM, version.replace(/[^\d.].*$/, ''))
+}
+
+async function redraw($: EngineInterface): Promise<void> {
+  await update($, introBeat, n => (n + 1) % 1_000_000).catch(() => undefined)
 }
 
 function localViewNow(): LocalView {
   return { choice: localChoice, tally: localCount, picks: picksOf(localFound), searched: localSearched, searching: localSearching, busy: localBusy, open: localOpen, ...(localError ? { error: localError } : {}) }
-}
-
-async function localRedraw($: EngineInterface): Promise<void> {
-  await update($, introBeat, n => (n + 1) % 1_000_000).catch(() => undefined)
 }
 
 async function localApply($: EngineInterface): Promise<void> {
@@ -660,12 +746,12 @@ async function localApply($: EngineInterface): Promise<void> {
 async function localSave($: EngineInterface): Promise<void> {
   await saveSetting($, LOCAL_KEY, choiceOf(localChoice, undefined))
   await localApply($)
-  await localRedraw($)
+  await redraw($)
 }
 
 async function localSearch($: EngineInterface): Promise<void> {
   localSearching = true
-  await localRedraw($)
+  await redraw($)
   const found: LocalFound[] = []
   for (const url of candidatesOf(localChoice, localOptionUrl)) {
     const setup = localSetup('probe', url)
@@ -677,7 +763,7 @@ async function localSearch($: EngineInterface): Promise<void> {
   localFound = found
   localSearched = true
   localSearching = false
-  await localRedraw($)
+  await redraw($)
 }
 
 async function localAct($: EngineInterface, what: string): Promise<void> {
@@ -688,11 +774,11 @@ async function localAct($: EngineInterface, what: string): Promise<void> {
   } else if (what === 'open') {
     localOpen = !localOpen
     if (localOpen && !localSearched) await localSearch($)
-    else await localRedraw($)
+    else await redraw($)
   } else if (what === 'mode') {
     if (!localChoice.model) {
       localOpen = true
-      await localRedraw($)
+      await redraw($)
       return
     }
     localChoice = { ...localChoice, mode: nextMode(localChoice.mode) }
@@ -722,20 +808,36 @@ async function peerStart($: EngineInterface, formerId: string | undefined): Prom
   const root = await $.session.root().catch(() => '')
   if (formerId && formerId !== id) await $.store.delete(peerKey(formerId)).catch(() => undefined)
   const now = await clock($)
-  selfPeer = { id, folder: folderOf(root), rootKey: pathKey(resolvedPath(root, '')), running: 0, at: now, changed: [], notes: [] }
+  const since = await $.session.usage().then(usage => usage.startedAt).catch(() => 0)
+  selfPeer = withStatus({ id, folder: folderOf(root), ...(since ? { since } : {}), rootKey: pathKey(resolvedPath(root, '')), running: 0, at: now, changed: [], notes: [] }, selfWaits)
   toldPeers.clear()
+  toldWaits.clear()
   await peerTick($)
   peerBeat?.cancel()
+  peerLook?.cancel()
   try {
+    peerLook = $.clock.every(PEER_LOOK_MS, () => {
+      void peerRefresh($).catch(() => undefined)
+    })
     peerBeat = $.clock.every(PEER_BEAT_MS, () => {
       void peerTick($).catch(() => undefined)
     })
   } catch {
+    peerLook = undefined
     peerBeat = undefined
   }
 }
 
+async function peerRenamed($: EngineInterface): Promise<void> {
+  const id = await $.session.id()
+  const former = selfPeer?.id
+  if (!selfPeer || !former || former === id) return
+  selfPeer = { ...selfPeer, id }
+  await $.store.delete(peerKey(former))
+}
+
 async function peerTick($: EngineInterface): Promise<void> {
+  await peerRenamed($).catch(() => undefined)
   await gitNoted($)
   await recordSpend($).catch(() => undefined)
   await peerPublish($, true)
@@ -786,6 +888,13 @@ async function peerRefresh($: EngineInterface): Promise<void> {
     if (toldPeers.has(mark)) continue
     toldPeers.add(mark)
     $.ui.toast(w.peerClashToast(clash.name, clash.folder))
+  }
+  const waiting = waitingPeers(peers, now)
+  for (const id of [...toldWaits.keys()]) if (!waiting.some(p => p.id === id)) toldWaits.delete(id)
+  for (const peer of waiting) {
+    if (!peer.waits || toldWaits.get(peer.id) === peer.waits) continue
+    toldWaits.set(peer.id, peer.waits)
+    $.ui.toast(w.peerWaitToast(peer.folder, w.waitsFor[peer.waits]))
   }
   const fresh = peerNews(selfPeer, peers, droppedNotes, now).filter(news => !toldPeers.has(news.mark))
   for (const news of fresh) toldPeers.add(news.mark)
@@ -960,77 +1069,6 @@ async function startWrite($: EngineInterface, agentId: string): Promise<void> {
   $.ui.toast(filled?.isFilled ? w.writeHint(`${typeLabel(node.type)} · ${node.description}`) : w.writeNoPrompt)
 }
 
-async function readAdvisor($: EngineInterface): Promise<void> {
-  const model = await $.settings.read({ key: 'advisorModel' }).catch(() => undefined)
-  const name = typeof model === 'string' && model ? model : undefined
-  const family = advisorFamily(name)
-  if (family) {
-    lastAdvisor = family
-    advisorChosen = true
-  }
-  const inUse = advisorInUse(name, advisorWanted)
-  if (!inUse.pending) advisorWanted = undefined
-  await change($, s => withAdvisorModel(s, inUse.model, inUse.pending))
-}
-
-async function advisorSettled($: EngineInterface, wanted: boolean): Promise<boolean> {
-  for (let i = 0; i < 8; i++) {
-    const model = await $.settings.read({ key: 'advisorModel' }).catch(() => undefined)
-    if ((typeof model === 'string' && model !== '') === wanted) return true
-    await $.clock.sleep(250).catch(() => undefined)
-  }
-  return false
-}
-
-async function toggleAdvisor($: EngineInterface): Promise<void> {
-  const s = await latest($)
-  const turnOn = advisorChosen ? lastAdvisor : advisorToTurnOn(lastAdvisor, s.main.model, advisorOffer(s.main.modelOffer))
-  await runAdvisor($, s.advisor.model ? 'off' : turnOn)
-}
-
-async function toggleAdvisorMenu($: EngineInterface): Promise<void> {
-  advisorMenuOpen = !advisorMenuOpen
-  await localRedraw($)
-}
-
-async function pickAdvisor($: EngineInterface, name: string): Promise<void> {
-  advisorMenuOpen = false
-  if (!advisorOffer((await latest($)).main.modelOffer).includes(name)) {
-    await localRedraw($)
-    return
-  }
-  lastAdvisor = name
-  advisorChosen = true
-  advisorWanted = name
-  await runAdvisor($, name)
-  lastAdvisor = name
-}
-
-function advisorMenuNow(s: AgentTreeState): AdvisorMenu {
-  return { open: advisorMenuOpen, offer: advisorOffer(s.main.modelOffer), pick: advisorFamily(s.advisor.pending ?? s.advisor.model) ?? lastAdvisor }
-}
-
-async function runAdvisor($: EngineInterface, args: string): Promise<void> {
-  const ran = await $.command.run({ command: 'advisor', args }).then(
-    () => true,
-    () => false,
-  )
-  if (!ran) {
-    $.ui.toast(wordsFor(lang).advisorUnavailable)
-    return
-  }
-  if (!(await advisorSettled($, args !== 'off'))) $.ui.toast(wordsFor(lang).advisorUnchanged)
-  await readAdvisor($)
-  const s = await latest($)
-  if (args !== 'off' && s.advisor.pending) {
-    $.ui.toast(wordsFor(lang).advisorLater(modelLabel(s.advisor.pending), modelLabel(s.advisor.model)))
-    return
-  }
-  if (args !== 'off' && advisorBelowMain(s.advisor.model, s.main.model)) {
-    $.ui.toast(wordsFor(lang).advisorBelow(modelLabel(s.advisor.model) || args, modelLabel(s.main.model)))
-  }
-}
-
 async function fastHeld($: EngineInterface): Promise<boolean | undefined> {
   const rows = await $.config.list()
   const value = rows.find(row => row.key === 'fast')?.value
@@ -1101,6 +1139,7 @@ async function chooseMainModel($: EngineInterface, family: string | undefined): 
   await readMainModels($)
   const model = await $.session.model().catch(() => undefined)
   await change($, s => withMainModel(s, typeof model === 'string' ? model : undefined))
+  await thresholdRead($).catch(() => undefined)
 }
 
 async function settleUnread($: EngineInterface, s: AgentTreeState, agentId: string, now: number, stopAsked: boolean): Promise<void> {
@@ -1126,10 +1165,7 @@ function actionsFor($: EngineInterface): TreeActions {
     pick: target => void change($, t => pickerOpened(t, target)).catch(ignore),
     choose: (target, family) => void (target === MAIN ? chooseMainModel($, family) : chooseModel($, target, family)).catch(ignore),
     effort: (target, effort) => void chooseEffort($, target, effort).catch(ignore),
-    close: () => {
-      advisorMenuOpen = false
-      void change($, t => closed(t)).catch(ignore)
-    },
+    close: () => void change($, t => closed(t)).catch(ignore),
     detail: agentId => void openDetail($, agentId).catch(ignore),
     stop: agentId => {
       void forget($, agentId)
@@ -1138,15 +1174,13 @@ function actionsFor($: EngineInterface): TreeActions {
         .catch(ignore)
     },
     write: agentId => void startWrite($, agentId).catch(ignore),
-    advisor: () => void toggleAdvisor($).catch(ignore),
-    advisorMenu: () => void toggleAdvisorMenu($).catch(ignore),
     part: part => void togglePart($, part).catch(ignore),
-    advisorPick: name => void pickAdvisor($, name).catch(ignore),
     fast: () => void toggleFast($).catch(ignore),
     starOff: () => void starAskEnd($).catch(ignore),
     noteTake: mark => void peerNoteTaken($, mark).catch(ignore),
     local: what => void localAct($, what).catch(ignore),
     localPick: index => void localPicked($, index).catch(ignore),
+    compact: () => void compactStart($).catch(ignore),
     noteDrop: mark => void peerNoteDropped($, mark).catch(ignore),
     deselect: () => void change($, t => deselected(t)).catch(ignore),
     look: () => void change($, t => (t.lookOpen ? closed(t) : lookOpened(t))).catch(ignore),
@@ -1255,6 +1289,7 @@ export const register: Register = (on, options) => {
     carried = undefined
     handing = undefined
     generation += 1
+    isCompacting = false
     delivered.clear()
     seen.clear()
     starting.clear()
@@ -1279,9 +1314,9 @@ export const register: Register = (on, options) => {
     if (saved?.mainEffort) $.ui.toast(wordsFor(lang).savedMainEffort(effortLabel(saved.mainEffort)))
     const usage = await $.session.usage().catch(() => undefined)
     if (usage) await change($, s => withLimits(s, limitsFrom(usage.rateLimits))).catch(() => undefined)
-    const listed = await $.command.list().catch(() => undefined)
-    advisorCommand = !listed || listed.some(c => c.name === 'advisor')
-    await readAdvisor($).catch(() => undefined)
+    if (usage) await cacheNoted($, usage.promptCache).catch(() => undefined)
+    await monoRead($).catch(() => undefined)
+    await thresholdRead($).catch(() => undefined)
     await readFast($).catch(() => undefined)
     await readMainModels($).catch(() => undefined)
     await catchUp($, await clock($), keep).catch(() => undefined)
@@ -1343,7 +1378,7 @@ export const register: Register = (on, options) => {
     const now = await clock($)
     if (arg === 'clear') {
       const alive = runningIds(await latest($))
-      await change($, s => freshTree(s, now))
+      await change($, s => withContextOf(withCache(freshTree(s, now), s.main.cache), s))
       questions.clear()
       await update($, unreadTexts, texts => withoutTexts(texts, id => !alive.has(id)))
       return { text: w.cleared }
@@ -1365,8 +1400,8 @@ export const register: Register = (on, options) => {
       if (!e.agentId && started.main.turn > s.main.turn) noteQuestion(started.main.turn, e.text)
       return started
     }).catch(() => undefined)
-    if (!e.agentId) await readAdvisor($).catch(() => undefined)
     if (!e.agentId) await readFast($).catch(() => undefined)
+    if (!e.agentId) await thresholdRead($).catch(() => undefined)
     if (!e.agentId) await readMainModels($).catch(() => undefined)
     if (!e.agentId) await readColorScheme($).catch(() => undefined)
     if (!e.agentId) await restoreLook($).catch(() => undefined)
@@ -1433,9 +1468,6 @@ export const register: Register = (on, options) => {
     const contextTokens = usage
       ? usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
       : undefined
-    const advisorUses = (result.serverToolUses ?? [])
-      .filter(use => use.name === 'advisor')
-      .map(use => ({ id: use.id, startedAt: use.startedAt, endedAt: use.endedAt }))
     const now = await clock($)
     const used = (result.toolUses ?? []).map(use => use.name)
     if (!codeMode && used.includes(CODE_TOOL)) {
@@ -1453,11 +1485,12 @@ export const register: Register = (on, options) => {
           effort: shownEffort,
           effortless: e.index === 0 && effort === undefined && e.effort === undefined,
           contextTokens,
-          advisorUses,
         },
         now,
       ),
     ).catch(() => undefined)
+    if (agentId) await windowRead($, agentId).catch(() => undefined)
+    else await cacheRead($).catch(() => undefined)
     return result
   })
 
@@ -1599,6 +1632,7 @@ export const register: Register = (on, options) => {
     if (e.agentId && (await read($, reportTexts).catch(() => undefined))?.[e.agentId]) await loadReport($, e.agentId).catch(() => undefined)
     if (after) await ensureReport($, after).catch(() => undefined)
     if (!e.agentId) await catchUp($, now, keep).catch(() => undefined)
+    if (!e.agentId) await thresholdRead($).catch(() => undefined)
     if (!e.agentId) await peerPublish($, false).catch(() => undefined)
     else await recordSpend($).catch(() => undefined)
     await dropChanger($, e.agentId ?? MAIN).catch(() => undefined)
@@ -1614,7 +1648,7 @@ export const register: Register = (on, options) => {
     const startedAt = await clock($)
     localBusy = true
     localError = undefined
-    await localRedraw($)
+    await redraw($)
     const reply = await $.http.fetch(`${setup.url}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: localBody(setup, ask) }).catch(() => undefined)
     const answer = reply?.ok ? localAnswerOf(reply.text) : undefined
     const endedAt = await clock($)
@@ -1623,7 +1657,7 @@ export const register: Register = (on, options) => {
     const failure = answer ? undefined : w.localFailed(setup.url, reply?.status, localErrorOf(reply?.text))
     localError = failure
     await change($, s => localLogged(s, { model: setup.model, ok: answer ? 1 : 0, tokens: answer?.tokens ?? 0, ms: endedAt - startedAt, ask: ask.prompt.slice(0, 80).replace(/\s+/g, ' ') }, endedAt)).catch(() => undefined)
-    await localRedraw($)
+    await redraw($)
     if (failure) return { deny: failure }
     return { result: answer?.text ?? '' }
   })
@@ -1633,6 +1667,7 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     if (e.changed.includes('context') || e.changed.includes('cost') || e.changed.includes('rateLimits')) {
       const measuredAt = await clock($)
+      const formerWindow = (await latest($).catch(() => undefined))?.main.window
       const limits = limitsFrom(e.rateLimits).map(l => {
         const samples = samplesKept(limitSamples.get(l.kind) ?? [], { at: measuredAt, percent: l.percent })
         limitSamples.set(l.kind, samples)
@@ -1648,15 +1683,40 @@ export const register: Register = (on, options) => {
           limits,
         }),
       ).catch(() => undefined)
+      if (formerWindow !== undefined && formerWindow !== e.context.window) await thresholdRead($).catch(() => undefined)
     }
+    if (e.changed.includes('promptCache')) await cacheNoted($, e.promptCache).catch(() => undefined)
     return result
   })
+
+  on('session.*', async ($, e, next) => {
+    const result = await next(e)
+    if (next.event === 'session.compact' && (e as { trigger?: string }).trigger !== 'precompute') {
+      if ((result as { skip?: string }).skip === undefined) $.clock.after(COMPACT_SETTLE_MS, () => void compactedRead($).catch(() => undefined))
+    }
+    if (next.event !== 'session.state') return result
+    const state = e as { status: string; waitingFor?: string }
+    const waits = waitOf(state.status, state.waitingFor)
+    if (waits === selfWaits) return result
+    selfWaits = waits
+    if (selfPeer) {
+      selfPeer = withStatus(selfPeer, waits)
+      await peerPublish($, true).catch(() => undefined)
+    }
+    return result
+  }).catch(($, e, next) => next(e))
 
   on('session.end', async ($, e, next) => {
     if (e.reason !== 'clear' && e.reason !== 'resume') {
       peerBeat?.cancel()
       peerBeat = undefined
-      if (selfPeer) await $.store.delete(peerKey(selfPeer.id)).catch(() => undefined)
+      peerLook?.cancel()
+      peerLook = undefined
+      cacheTimer?.cancel()
+      cacheTimer = undefined
+      const ended = selfPeer
+      selfPeer = undefined
+      if (ended) await $.store.delete(peerKey(ended.id)).catch(() => undefined)
       return next(e)
     }
     try {
@@ -1679,12 +1739,6 @@ export const register: Register = (on, options) => {
     }
   })
 
-  on('session.compact', async ($, e, next) => {
-    const result = await next(e)
-    if (!e.agentId && e.trigger !== 'precompute') await readAdvisor($).catch(() => undefined)
-    return result
-  })
-
   on('session.append', { door: ['prompt', 'command', 'delivery', 'note', 'attachment'] }, async ($, e, next) => {
     const kept = await next(e)
     if (isNewInput(e.door, e.message) && (kept as { deny?: string }).deny === undefined) delivered.add(e.agentId ?? MAIN)
@@ -1703,7 +1757,9 @@ export const register: Register = (on, options) => {
     const tick = animate ? await read($, frame) : 0
     const s = draft ? freshTree(draft.tree, now) : stored
     const look = draft ? draft.look : lookInStore
-    if (introTicker) {
+    const app = e.surface === 'terminal' ? undefined : e.props.placement === 'widget' ? ('glance' as const) : ('pane' as const)
+    if (introTicker && app && introStartedAt === undefined) void endIntro($).catch(() => undefined)
+    if (introTicker && !app) {
       introStartedAt ??= now
       introShown ??= introInfo(s, wordsFor(lang), introModelSetting)
       const palette = PALETTES[look.colors]
@@ -1718,12 +1774,13 @@ export const register: Register = (on, options) => {
       )
       if (intro) return intro
     }
-    if (noticeShowing && newsCard) {
+    if (noticeShowing && newsCard && app !== 'glance') {
       if (noticeStartedAt === undefined) {
         noticeStartedAt = now
         await $.store.set(SEEN_VERSION_KEY, VERSION).catch(() => undefined)
       }
-      return drawNotice({ Box, Text, Button } as never, e.props.bodyColumns, newsCard, now - noticeStartedAt, { palette: PALETTES[look.colors], animate, words: wordsFor(lang) }, () => void endNotice($).catch(() => undefined))
+      const card = drawNotice({ Box, Text, Button } as never, e.props.bodyColumns, newsCard, now - noticeStartedAt, { palette: PALETTES[look.colors], animate, words: wordsFor(lang) }, () => void endNotice($).catch(() => undefined))
+      return app && hasMono ? <Box mono>{card}</Box> : card
     }
     const treeLook = {
       frame: tick,
@@ -1732,20 +1789,21 @@ export const register: Register = (on, options) => {
       lang,
       actions: actionsFor($),
       appearance: look,
-      canAdvise: advisorCommand,
-      advisorMenu: advisorMenuNow(s),
       ...(colorScheme ? { colorScheme } : {}),
       reports,
       questions,
       ...(tip !== undefined ? { tip } : {}),
       ...(starAsk ? { starAsk } : {}),
       ...(starAsk && starAskClosable ? { starAskClosable } : {}), local: localViewNow(), ...(peerViewNow(now) ? { peers: peerViewNow(now) } : {}),
+      hasMono,
+      compacting: isCompacting,
       docked: e.props.placement === 'dock',
+      ...(app ? { app } : {}),
     }
     const columns = e.props.bodyColumns
     const rows = e.props.scroll?.bodyRows
     const full = drawTree({ Box, Text, Button, Markdown } as never, s, columns, rows, treeLook)
-    if (rows === undefined || columns < SCROLLBAR_MIN_COLUMNS) return full
+    if (app || rows === undefined || columns < SCROLLBAR_MIN_COLUMNS) return full
     const fullRows = rowsOf(full, columns)
     if (fullRows <= rows) return full
     const narrow = drawTree({ Box, Text, Button, Markdown } as never, s, columns - 1, rows, treeLook)

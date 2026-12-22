@@ -29,15 +29,21 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/MikeGT4/agent-tree?style=for-the-badge&amp;labelColor=1f2328&amp;label=Lizenz&amp;color=59636e" alt="Lizenz"></a>
 </p>
 
-Laufende Unteragenten stoppen und korrigieren, Modell und Denkstufe wechseln, auch für die Hauptsitzung, den Berater umschalten, das Aussehen ändern, die Limits sehen.
+Laufende Unteragenten stoppen und korrigieren, Modell und Denkstufe wechseln, auch für die Hauptsitzung, das Aussehen ändern, die Limits sehen.
+
+Sehen, wie lange der Prompt-Cache noch hält, welches Terminal auf dich wartet und bis zu 64 Agenten auf einen Blick. Kurz vor Auto-Compact zeigt die Leiste, wie viele Tokens noch bleiben; ein Klick verdichtet sofort. Ab zehn Agenten werden die Kästen zu einer Liste mit Aufgabe und Kontext, bei genug Breite auch mit dem laufenden Schritt.
+
+Der Berater-Kasten entfällt: Claude Code stellt den Berater im Januar 2027 ein.
 
 Tabs: ganzer Bericht jedes Agenten, Dateien, Verlauf, Kosten, andere Terminals.
 
 Wahlweise gibt Claude Code einfache Aufgaben an dein [lokales Modell](docs/LOCAL.de.md) (Ollama, LM Studio) und spart Tokens.
 
-![Demo: Agenten als Baum, Stopp, Reiter Terminals](https://github.com/MikeGT4/agent-tree/releases/download/v0.7.21/agent-tree-demo.gif)
+![Demo: Agenten als Baum, Stopp, Reiter Terminals](https://github.com/MikeGT4/agent-tree/releases/download/v0.8.0/agent-tree-demo.gif)
 
 https://github.com/user-attachments/assets/ae84d4ac-bdbd-45cb-a55b-3330a5ebf2e0
+
+Der Film zeigt Version 0.7.21, damals noch mit dem Berater-Kasten.
 
 ## Installation
 
@@ -51,7 +57,7 @@ Danach Claude Code starten, die Leiste öffnet sich.
 
 In einer Sitzung: `/plugin install agent-tree --marketplace MikeGT4/agent-tree`
 
-Braucht Claude Code 2.1.292+, getestet mit 2.1.328.
+Braucht Claude Code 2.1.326+ (Prompt-Cache und Wartemarke: 2.1.333+), getestet mit 2.1.355.
 
 ## Tasten
 
@@ -63,7 +69,8 @@ Braucht Claude Code 2.1.292+, getestet mit 2.1.328.
 | `e` | Modell und Denkstufe der Hauptsitzung |
 | `m` | Modell und Denkstufe für neue Unteragenten |
 | `0` bis `5` | Modell oder Denkstufe im offenen Menü wählen |
-| `a` | Aussehen ändern |
+| `a` | Aussehen ändern: acht Stile, vier Farbschemata |
+| `c` | Kontext jetzt verdichten, sichtbar kurz vor Auto-Compact oder wenn ein großer Prompt-Cache abläuft |
 | `f` | Fast Mode an oder aus, wo verfügbar |
 | `x` | offenes Menü schließen |
 
@@ -73,6 +80,6 @@ Die Maus geht auch: Klick auf einen Kasten, dann kannst du über seine Knöpfe d
 
 Einmal am Tag liest es die neueste Version von raw.githubusercontent.com und startet bei einer neueren `plugin update agent-tree`. Sonst sendet es nur die Aufgaben an ein lokales Modell, das du einträgst ([PRIVACY.md](PRIVACY.md)).
 
-[Anleitung](docs/GUIDE.de.md) · [PDF](https://github.com/MikeGT4/agent-tree/releases/download/v0.7.20/agent-tree-anleitung.pdf)
+[Anleitung](docs/GUIDE.de.md) · [PDF](https://github.com/MikeGT4/agent-tree/releases/download/v0.8.0/agent-tree-anleitung.pdf)
 
 MIT, © 2026 Mike Pollow, [Digitalroots](https://www.digitalroots.de/leistungen/software/agent-tree/)

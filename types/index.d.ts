@@ -36,15 +36,17 @@ export type AgentTreeNode = {
   toolSince?: number
   lastTokenCount?: number
   waiting?: boolean
+  window?: number
+  windowModel?: string
 }
 
-export type AgentTreeStyle = 'line' | 'pixel' | 'braille' | 'hud' | 'ascii'
+export type AgentTreeStyle = 'line' | 'round' | 'double' | 'shadow' | 'pixel' | 'braille' | 'hud' | 'ascii'
 
 export type AgentTreeColors = 'original' | 'light' | 'retro' | 'mono'
 
 export type AgentTreeLight = 'standard' | 'white' | 'gold' | 'cyan' | 'magenta'
 
-export type AgentTreePart = 'advisor' | 'local' | 'log' | 'limits'
+export type AgentTreePart = 'cache' | 'local' | 'log' | 'limits'
 
 export type AgentTreeLook = { style: AgentTreeStyle; colors: AgentTreeColors; light: AgentTreeLight; hidden?: AgentTreePart[] }
 
@@ -60,23 +62,7 @@ export type AgentTreeCorrection = {
   held?: boolean
 }
 
-export type AgentTreeAdvisorCall = {
-  id: string
-  at: number
-  durationMs?: number
-  agentId?: string
-}
-
-export type AgentTreeAdvisor = {
-  model?: string
-  pending?: string
-  total: number
-  fromMain: number
-  fromAgents: number
-  calls: AgentTreeAdvisorCall[]
-}
-
-export type AgentTreeLogSource = 'session' | 'main' | 'agent' | 'advisor' | 'local'
+export type AgentTreeLogSource = 'session' | 'main' | 'agent' | 'local'
 
 export type AgentTreeLogEntry = {
   at: number
@@ -84,6 +70,13 @@ export type AgentTreeLogEntry = {
   kind?: string
   data?: Record<string, string | number>
   text?: string
+}
+
+export type AgentTreeCache = {
+  ttl: '5m' | '1h'
+  expiresAt?: number
+  recacheTokens?: number
+  causes?: string[]
 }
 
 export type AgentTreeMain = {
@@ -105,6 +98,8 @@ export type AgentTreeMain = {
   fast?: boolean
   modelOffer?: string[]
   modelHeld?: string
+  cache?: AgentTreeCache
+  compactAt?: number
 }
 
 export type AgentTreeLimit = {
@@ -168,7 +163,6 @@ export type AgentTreeState = {
   codeMode?: boolean
   main: AgentTreeMain
   agents: AgentTreeNode[]
-  advisor: AgentTreeAdvisor
   log: AgentTreeLogEntry[]
 }
 

@@ -1,7 +1,7 @@
 // © 2026 Mike Pollow, Digitalroots. MIT-Lizenz.
 import type { AgentTreeColors, AgentTreeLight, AgentTreeLook, AgentTreePart, AgentTreeStatus, AgentTreeStyle } from '../types'
 
-export type Palette = { main: string; agent: string; advisor: string; done: string; dim: string; failed: string; warn: string }
+export type Palette = { main: string; agent: string; cache: string; done: string; dim: string; failed: string; warn: string }
 
 export type FrameGlyphs = {
   tl: string
@@ -32,7 +32,7 @@ export type Glyphs = {
 export const DEFAULT_LOOK: AgentTreeLook = { style: 'line', colors: 'original', light: 'standard' }
 
 export const LOOK_OPTIONS = {
-  style: ['line', 'pixel', 'braille', 'hud', 'ascii'],
+  style: ['line', 'round', 'double', 'shadow', 'pixel', 'braille', 'hud', 'ascii'],
   colors: ['original', 'light', 'retro', 'mono'],
   light: ['standard', 'white', 'gold', 'cyan', 'magenta'],
 } as const satisfies { style: readonly AgentTreeStyle[]; colors: readonly AgentTreeColors[]; light: readonly AgentTreeLight[] }
@@ -46,10 +46,10 @@ export function isLookChoice(row: string, id: string): row is LookRow {
 }
 
 export const PALETTES: Record<AgentTreeColors, Palette> = {
-  original: { main: '#E6845D', agent: '#7CAAE8', advisor: '#B1A7E6', done: '#7BE396', dim: '#8E8E9A', failed: 'error', warn: 'warning' },
-  light: { main: '#BC4C00', agent: '#0969DA', advisor: '#8250DF', done: '#1A7F37', dim: '#59636E', failed: '#D1242F', warn: '#9A6700' },
-  retro: { main: '#B8C76F', agent: '#70A4B2', advisor: '#8C80D6', done: '#9AD284', dim: '#959595', failed: '#B08070', warn: '#E2D86F' },
-  mono: { main: '#F2F2F5', agent: '#D2D2D8', advisor: '#B8B8C0', done: '#A3A3AC', dim: '#8E8E9A', failed: 'error', warn: 'warning' },
+  original: { main: '#E6845D', agent: '#7CAAE8', cache: '#B1A7E6', done: '#7BE396', dim: '#8E8E9A', failed: 'error', warn: 'warning' },
+  light: { main: '#BC4C00', agent: '#0969DA', cache: '#8250DF', done: '#1A7F37', dim: '#59636E', failed: '#D1242F', warn: '#9A6700' },
+  retro: { main: '#B8C76F', agent: '#70A4B2', cache: '#8C80D6', done: '#9AD284', dim: '#959595', failed: '#B08070', warn: '#E2D86F' },
+  mono: { main: '#F2F2F5', agent: '#D2D2D8', cache: '#B8B8C0', done: '#A3A3AC', dim: '#8E8E9A', failed: 'error', warn: 'warning' },
 }
 
 export const LIGHTS: Record<AgentTreeLight, string | undefined> = {
@@ -84,6 +84,40 @@ export const STYLES: Record<AgentTreeStyle, Glyphs> = {
     border: 'single',
     strongBorder: 'bold',
     frame: { tl: '┌', t: '─', tr: '┐', l: '│', r: '│', bl: '└', b: '─', br: '┘' },
+    lines: lineMap('─│┌┐└┘┼├┤┬┴▼•·'),
+    node: '●',
+    bar: { full: '█', empty: '░', litFull: '▓', litEmpty: '▒' },
+    spinner: ['◐', '◓', '◑', '◒'],
+    effort: ['▮', '▯'],
+    marks: { done: '●', failed: '✗', stopped: '○', legend: '■' },
+    rail: { v: '┆', h: '┄', head: '▶' },
+  },
+  round: {
+    border: 'round',
+    strongBorder: 'bold',
+    frame: { tl: '╭', t: '─', tr: '╮', l: '│', r: '│', bl: '╰', b: '─', br: '╯' },
+    lines: lineMap('─│╭╮╰╯┼├┤┬┴▼•·'),
+    node: '●',
+    bar: { full: '▰', empty: '▱', litFull: '▮', litEmpty: '▯' },
+    spinner: ['◜', '◠', '◝', '◞', '◡', '◟'],
+    effort: ['●', '○'],
+    marks: { done: '●', failed: '✗', stopped: '○', legend: '●' },
+    rail: { v: '┆', h: '┄', head: '▶' },
+  },
+  double: {
+    border: 'double',
+    strongBorder: 'bold',
+    frame: { tl: '╔', t: '═', tr: '╗', l: '║', r: '║', bl: '╚', b: '═', br: '╝' },
+    lines: lineMap('═║╔╗╚╝╬╠╣╦╩▼▪·'),
+    node: '■',
+    bar: { full: '▓', empty: '░', litFull: '█', litEmpty: '▒' },
+    spinner: ['▖', '▘', '▝', '▗'],
+    effort: ['▓', '░'],
+    marks: { done: '■', failed: '✗', stopped: '□', legend: '■' },
+    rail: { v: '║', h: '═', head: '▶' },
+  },
+  shadow: {
+    frame: { tl: '┌', t: '─', tr: '╖', l: '│', r: '║', bl: '╘', b: '═', br: '╝' },
     lines: lineMap('─│┌┐└┘┼├┤┬┴▼•·'),
     node: '●',
     bar: { full: '█', empty: '░', litFull: '▓', litEmpty: '▒' },
@@ -138,7 +172,7 @@ function oneOf<T extends string>(value: unknown, options: readonly T[], fallback
   return typeof value === 'string' && (options as readonly string[]).includes(value) ? (value as T) : fallback
 }
 
-export const PARTS: readonly AgentTreePart[] = ['advisor', 'local', 'log', 'limits']
+export const PARTS: readonly AgentTreePart[] = ['cache', 'local', 'log', 'limits']
 
 export function lookFrom(value: unknown): AgentTreeLook {
   const raw = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}

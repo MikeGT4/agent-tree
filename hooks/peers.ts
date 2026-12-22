@@ -3,10 +3,15 @@ export const PEER_PREFIX = 'peer:'
 export const PEER_OPEN_MS = 10 * 60_000
 export const PEER_FORGET_MS = 60 * 60_000
 export const PEER_BEAT_MS = 30_000
+export const PEER_LOOK_MS = 10_000
+export const PEER_WAIT_MS = 3 * PEER_BEAT_MS
 export const PEER_FILES = 40
 export const PEER_NOTES = 10
 export const NOTE_FRESH_MS = 60 * 60_000
 export const CLASH_WINDOW_MS = 30 * 60_000
+
+export const WAIT_REASONS = ['permission', 'input', 'dialog', 'other'] as const
+export type WaitReason = (typeof WAIT_REASONS)[number]
 
 export type PeerFile = { key: string; name: string; at: number }
 export type PeerNote = { path: string; name: string; at: number }
@@ -17,7 +22,9 @@ export type Peer = {
   branch?: string
   dirty?: number
   running: number
+  since?: number
   costUsd?: number
+  waits?: WaitReason
   at: number
   changed: PeerFile[]
   notes: PeerNote[]
@@ -49,11 +56,40 @@ export function peerOf(v: unknown): Peer | undefined {
     ...(isText(p.branch) && p.branch ? { branch: p.branch } : {}),
     ...(isCount(p.dirty) ? { dirty: p.dirty } : {}),
     running: p.running,
+    ...(isCount(p.since) && p.since > 0 ? { since: p.since } : {}),
     ...(isCount(p.costUsd) ? { costUsd: p.costUsd } : {}),
+    ...(WAIT_REASONS.some(r => r === p.waits) ? { waits: p.waits } : {}),
     at: p.at,
     changed: (Array.isArray(p.changed) ? p.changed : []).map(fileOf).filter((f): f is PeerFile => f !== undefined).slice(-PEER_FILES),
     notes: (Array.isArray(p.notes) ? p.notes : []).map(noteOf).filter((n): n is PeerNote => n !== undefined).slice(-PEER_NOTES),
   }
+}
+
+const WAITS: Record<string, WaitReason> = {
+  'permission prompt': 'permission',
+  'input needed': 'input',
+  'dialog open': 'dialog',
+}
+
+export function waitOf(status: string, waitingFor: string | undefined): WaitReason | undefined {
+  return status === 'waiting' ? (WAITS[waitingFor ?? ''] ?? 'other') : undefined
+}
+
+export function withStatus(p: Peer, waits: WaitReason | undefined): Peer {
+  const { waits: _waits, ...rest } = p
+  return waits ? { ...rest, waits } : rest
+}
+
+export function isWaiting(p: Peer, now: number): boolean {
+  return p.waits !== undefined && now - p.at <= PEER_WAIT_MS
+}
+
+export function waitingPeers(others: readonly Peer[], now: number): Peer[] {
+  return others.filter(p => isWaiting(p, now))
+}
+
+export function sharesName(p: Peer, all: readonly Peer[]): boolean {
+  return all.some(other => other.id !== p.id && other.folder === p.folder)
 }
 
 export function isPeerKey(key: string): boolean {

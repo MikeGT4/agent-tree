@@ -15,7 +15,7 @@ const answering = (model: string) => ({ sonnet: 'claude-sonnet-5-5' } as Record<
 
 type Appended = { agentId?: string; message: { type: string; content: { type: string; text: string }[] } }
 
-function engine(on: On, listed: unknown[] = [], refuse: { send?: boolean; command?: boolean; lag?: boolean; noAdvisor?: boolean; storeGet?: boolean; onSend?: () => Promise<unknown>; clearResets?: boolean; advisorFails?: string; fillFails?: boolean; denyEdit?: boolean; failEdit?: boolean; denyHandback?: boolean; fast?: boolean; fastFails?: boolean; model?: string; modelOptions?: string[]; modelFails?: boolean; modelLocked?: boolean; codeMode?: boolean; stepTools?: string[]; mainStepTools?: string[]; theme?: string; storeSet?: boolean } = {}, saved: Record<string, unknown> = {}) {
+function engine(on: On, listed: unknown[] = [], refuse: { engine?: string; send?: boolean; command?: boolean; lag?: boolean; storeGet?: boolean; onSend?: () => Promise<unknown>; clearResets?: boolean; fillFails?: boolean; denyEdit?: boolean; failEdit?: boolean; denyHandback?: boolean; fast?: boolean; fastFails?: boolean; model?: string; modelOptions?: string[]; modelFails?: boolean; modelLocked?: boolean; codeMode?: boolean; stepTools?: string[]; mainStepTools?: string[]; theme?: string; storeSet?: boolean } = {}, saved: Record<string, unknown> = {}) {
   const status: string[] = []
   const stored: Record<string, unknown> = { ...saved }
   const storeSets: { key: string; value: unknown }[] = []
@@ -55,7 +55,7 @@ function engine(on: On, listed: unknown[] = [], refuse: { send?: boolean; comman
     on('tool.list', () => ({ value: names.map(name => ({ name, description: name, isMcp: false })) }) as never)
   }
   on('command.list', () =>
-    ({ value: refuse.noAdvisor ? [] : [{ name: 'advisor', description: 'Advisor', source: 'builtin' }] }) as never,
+    ({ value: [] }) as never,
   )
   const rows: { key: string; label: string; kind: string; value: unknown; options?: string[]; provider: { plugin: string; tier: string }; isLocked: boolean }[] =
     refuse.fast === undefined
@@ -96,7 +96,6 @@ function engine(on: On, listed: unknown[] = [], refuse: { send?: boolean; comman
   on('command.run', (_, e) => {
     if (refuse.command) throw new Error('refused')
     commands.push({ command: e.command, args: e.args })
-    if (e.command === 'advisor' && refuse.advisorFails) return {} as never
     if (e.command === 'fast') {
       const row = rows.find(r => r.key === 'fast')
       if (row && !refuse.fastFails) row.value = e.args === 'on'
@@ -108,8 +107,6 @@ function engine(on: On, listed: unknown[] = [], refuse: { send?: boolean; comman
       return {} as never
     }
     const apply = () => {
-      if (e.command === 'advisor' && e.args === 'off') delete settings.advisorModel
-      else if (e.command === 'advisor') settings.advisorModel = e.args
     }
     if (refuse.lag) deferred = apply
     else apply()
@@ -179,6 +176,8 @@ function engine(on: On, listed: unknown[] = [], refuse: { send?: boolean; comman
     return { model: 'claude-haiku-4-5-20251001', agentId: resumed ?? `sub-${spawnCount}` }
   })
   on('turn.start', async (_, e) => ({ turnId: e.turnId }))
+  on('session.version', () => ({ value: { version: refuse.engine ?? '2.1.355', base: '2.1.355', builtAt: '' } }) as never)
+  on('session.*', async (_, e, next) => (next.event === 'session.state' ? { status: (e as { status: string }).status } : next(e)) as never)
   on('turn.complete', async (_, e) => ({ text: e.answer }) as never)
   on('tool.call', async (_, e) => {
     const edit = (e as { tool?: string }).tool === 'Edit'
@@ -197,9 +196,6 @@ function engine(on: On, listed: unknown[] = [], refuse: { send?: boolean; comman
       toolUses: (e.agentId ? (refuse.stepTools ?? []) : (refuse.mainStepTools ?? [])).map(name => ({ name, input: {} })),
       stopReason: 'end_turn' as const,
       usage: { ...usage, model: answering(e.model) },
-      ...(e.messageCount === 99
-        ? { serverToolUses: [{ id: 'adv-1', name: 'advisor', input: {}, startedAt: 1000, endedAt: 4000 }] }
-        : {}),
     }
   })
   const storeGetFails = () => {
@@ -208,13 +204,13 @@ function engine(on: On, listed: unknown[] = [], refuse: { send?: boolean; comman
   return { status, spawnModels, stepModels, stepEfforts, appended, sent, storeSets, settings, commands, fills, focused, stored, toasts, rows, storeGetFails, sessionReplaced, tree: () => lastTree }
 }
 
-async function step($: Engine, options: { agentId?: string; advisor?: boolean; chunks?: unknown[]; noEffort?: boolean; model?: string } = {}) {
+async function step($: Engine, options: { agentId?: string; chunks?: unknown[]; noEffort?: boolean; model?: string } = {}) {
   const stream = $.turn.step({
     turnId: 't1',
     index: 0,
     model: options.model ?? (options.agentId ? 'claude-haiku-4-5-20251001' : 'claude-opus-5-5'),
     ...(options.noEffort ? {} : { effort: options.agentId ? ('medium' as const) : ('high' as const) }),
-    messageCount: options.advisor ? 99 : 3,
+    messageCount: 3,
     ...(options.agentId ? { agentId: options.agentId } : {}),
   })
   let read = await stream.next()
@@ -264,10 +260,10 @@ async function startSession($: Engine) {
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 }
 
-async function oneAgentWithAdvisor($: Engine) {
+async function oneAgent($: Engine) {
   await startSession($)
   await $.turn.start({ text: 'Prüf das Auth-Modul', turnId: 't1' })
-  await step($, { advisor: true })
+  await step($)
   await $.agent.spawn({ prompt: 'Lies den Code.', description: 'Code lesen', subagentType: 'Explore' } as never)
   await step($, { agentId: 'sub-1' })
   await $.tool.call({ tool: 'Read', file_path: '/x/auth.ts', agentId: 'sub-1' } as never)
@@ -301,23 +297,22 @@ describe('Agent Tree', () => {
     await ui.unmount()
   })
 
-  test('die Leiste zeigt Hauptsitzung, Unteragent, Berater und Protokoll', de, async ($, on) => {
+  test('die Leiste zeigt Hauptsitzung, Unteragent und Protokoll', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect(await screen(ui)).toMatch(/Hauptsitzung/)
     expect(await screen(ui)).toMatch(/Opus 5\.5/)
     expect(await screen(ui)).toMatch(/Code lesen/)
     expect(await screen(ui)).toMatch(/liest auth\.ts/)
-    expect(await screen(ui)).toMatch(/Aufrufe 1/)
     expect(await screen(ui)).toMatch(/Sitzungsprotokoll/)
-    expect(seen.status.at(-1)).toBe('Unteragenten [1/1] · Berater [1×]')
+    expect(seen.status.at(-1)).toBe('Unteragenten [1/1]')
     await ui.unmount()
   })
 
   test('ein verschachtelter Unteragent nennt seinen Auftraggeber, auf Terminal und Desktop', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.agent.spawn({ prompt: 'Prüfe.', description: 'Unterauftrag', subagentType: 'general-purpose', parentAgentId: 'sub-1' } as never)
     for (const surface of ['terminal', 'desktop'] as const) {
       const ui = await $.ui.mount({ ...pane(90), surface })
@@ -328,7 +323,7 @@ describe('Agent Tree', () => {
 
   test('Modellwahl für neue Unteragenten setzt das Modell beim Start, ein eigenes Modell des Aufrufs bleibt', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:new')
     await ui.redraw()
@@ -342,7 +337,7 @@ describe('Agent Tree', () => {
 
   test('die Modellwahl für neue Unteragenten wird gespeichert, Standard leert sie', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:new')
     await ui.press({ key: 'choose:new:haiku' })
@@ -355,7 +350,7 @@ describe('Agent Tree', () => {
 
   test('die Wahl für einen einzelnen Agenten wird nicht gespeichert', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:sub-1')
     await ui.press({ key: 'choose:sub-1:sonnet' })
@@ -365,7 +360,7 @@ describe('Agent Tree', () => {
 
   test('eine gespeicherte Modellwahl gilt beim Start und steht am Knopf', de, async ($, on) => {
     const seen = engine(on, [], {}, { model: 'sonnet' })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect((await ui.find({ key: 'pick:new' }))?.props.label).toBe('Unteragenten-Modell: Sonnet ▾')
     await ui.unmount()
@@ -375,7 +370,7 @@ describe('Agent Tree', () => {
 
   test('ein unbekanntes gespeichertes Modell gilt als Standard', de, async ($, on) => {
     const seen = engine(on, [], {}, { model: 'gpt-9' })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect((await ui.find({ key: 'pick:new' }))?.props.label).toBe('Unteragenten-Modell: Standard ▾')
     await ui.unmount()
@@ -385,7 +380,7 @@ describe('Agent Tree', () => {
 
   test('ein Aussehen aus einem anderen Terminal gilt ab dem nächsten Zug', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     seen.stored.look = { style: 'ascii', colors: 'retro', light: 'gold' }
     await $.turn.start({ text: 'Weiter', turnId: 't2' })
     const ui = await $.ui.mount(pane(90))
@@ -395,7 +390,7 @@ describe('Agent Tree', () => {
 
   test('eine laufende Sitzung behält ihre Modellwahl, auch wenn ein anderes Terminal eine andere speichert', de, async ($, on) => {
     const seen = engine(on, [], {}, { model: 'sonnet' })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     seen.stored.model = 'haiku'
     await $.turn.start({ text: 'Weiter', turnId: 't2' })
     const ui = await $.ui.mount(pane(90))
@@ -407,7 +402,7 @@ describe('Agent Tree', () => {
 
   test('kann der Speicher nicht gelesen werden, bleibt die Wahl der Sitzung', de, async ($, on) => {
     const seen = engine(on, [], {}, { model: 'sonnet', look: { style: 'ascii', colors: 'retro', light: 'gold' } })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     seen.storeGetFails()
     await $.turn.start({ text: 'Weiter', turnId: 't2' })
     const ui = await $.ui.mount(pane(90))
@@ -418,7 +413,7 @@ describe('Agent Tree', () => {
 
   test('die Denkstufe für Unteragenten steht in der Auswahl, wird gespeichert und steht am Knopf', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:new')
     await ui.redraw()
@@ -434,7 +429,7 @@ describe('Agent Tree', () => {
 
   test('die Denkstufe für Unteragenten gilt für ihre Schritte, nicht für die Hauptsitzung', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:new')
     await ui.press({ key: 'effort:new:low' })
@@ -465,7 +460,7 @@ describe('Agent Tree', () => {
 
   test('die Denkstufe eines Agenten geht der für alle Unteragenten vor, mit Hinweis auf die nächste Nachricht', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:new')
     await ui.press({ key: 'effort:new:low' })
@@ -481,7 +476,7 @@ describe('Agent Tree', () => {
 
   test('Standard bei der Denkstufe leert sie', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:new')
     await ui.press({ key: 'effort:new:max' })
@@ -495,7 +490,7 @@ describe('Agent Tree', () => {
 
   test('eine gespeicherte Denkstufe gilt beim Start, eine unbekannte nicht', de, async ($, on) => {
     const seen = engine(on, [], {}, { effort: 'xhigh', model: 'opus' })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect((await ui.find({ key: 'pick:new' }))?.props.label).toBe('Unteragenten-Modell: Opus · XHigh ▾')
     await ui.unmount()
@@ -505,7 +500,7 @@ describe('Agent Tree', () => {
 
   test('eine unbekannte gespeicherte Denkstufe gilt als Standard', de, async ($, on) => {
     const seen = engine(on, [], {}, { effort: 'turbo' })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect((await ui.find({ key: 'pick:new' }))?.props.label).toBe('Unteragenten-Modell: Standard ▾')
     await ui.unmount()
@@ -515,7 +510,7 @@ describe('Agent Tree', () => {
 
   test('Modellwahl für einen laufenden Agenten setzt seine nächsten Schritte um', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:sub-1')
     await ui.redraw()
@@ -544,7 +539,7 @@ describe('Agent Tree', () => {
       }
       return { value: 1_000 } as never
     })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.agent.spawn({ prompt: 'Plane.', description: 'Plan bauen', subagentType: 'Plan' } as never)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:sub-1')
@@ -561,31 +556,19 @@ describe('Agent Tree', () => {
     expect(seen.stepModels.slice(-2)).toEqual(['sonnet', 'claude-haiku-4-5-20251001'])
   })
 
-  test('die Berater-Spalte zeigt eine Zeitleiste mit Marken', de, async ($, on) => {
-    engine(on)
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(90))
-    const bild = await screen(ui)
-    expect(bild).toMatch(/┆ /)
-    expect(bild).toMatch(/liest die ganze/)
-    expect(bild).toMatch(/◆ \d\d:\d\d:\d\d Haupt/)
-    await ui.unmount()
-  })
-
   test('eine schmale Leiste stapelt und bleibt gültig', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(52))
-    expect(await screen(ui)).toMatch(/Berater/)
     expect(await screen(ui)).toMatch(/Code lesen/)
     await ui.unmount()
   })
 
   test('bei 38 Spalten stehen Unteragenten als kompakte Zeilen', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(38))
-    expect(await screen(ui)).toMatch(/◐ läuft · Explore · Code lesen/)
+    expect(await screen(ui)).toMatch(/läuft · Explore · Code lesen/)
     expect(await screen(ui)).toMatch(/Sitzungsprotokoll/)
     await ui.unmount()
   })
@@ -606,7 +589,7 @@ describe('Agent Tree', () => {
     await ui.unmount()
   })
 
-  test('bei wenig Höhe bleiben laufende Kästen und das Protokoll, der Rest wird gezählt', de, async ($, on) => {
+  test('bei wenig Höhe werden Kästen zu Zeilen, dann wird der Rest gezählt', de, async ($, on) => {
     engine(on)
     await startSession($)
     await $.turn.start({ text: 'Viel zu tun', turnId: 't1' })
@@ -616,19 +599,25 @@ describe('Agent Tree', () => {
     for (let i = 1; i <= 3; i++) {
       await $.turn.complete({ answer: 'OK', durationMs: 900, isAborted: false, turnId: 't1', agentId: `sub-${i}`, reason: 'answer' })
     }
-    const ui = await $.ui.mount(pane(90, 42))
+    const list = await $.ui.mount(pane(90, 42))
+    for (let i = 1; i <= 6; i++) expect(await screen(list)).toMatch(new RegExp(`Prüfung ${i}`))
+    await list.unmount()
+    const low = await $.ui.mount(pane(90, 32))
+    for (let i = 1; i <= 6; i++) expect(await screen(low)).toMatch(new RegExp(`Prüfung ${i}`))
+    expect(await screen(low)).not.toMatch(/Sitzungsprotokoll/)
+    await low.unmount()
+    const ui = await $.ui.mount(pane(90, 27))
     expect(await screen(ui)).toMatch(/Prüfung 6/)
-    expect(await screen(ui)).not.toMatch(/Prüfung 1/)
-    expect(await screen(ui)).toMatch(/\+3 weitere beendet/)
-    expect(await screen(ui)).toMatch(/Sitzungsprotokoll/)
+    expect(await screen(ui)).not.toMatch(/"Prüfung 1/)
+    expect(await screen(ui)).toMatch(/\+\d weitere beendet/)
     await ui.unmount()
   })
 
   test('bei 33 Zeilen Höhe stehen Unteragenten als Zeilen und das Protokoll bleibt', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90, 33))
-    expect(await screen(ui)).toMatch(/◐ läuft · Explore · Code lesen/)
+    expect(await screen(ui)).toMatch(/läuft · Explore · Code lesen/)
     expect(await screen(ui)).toMatch(/Sitzungsprotokoll/)
     expect(await screen(ui)).not.toMatch(/schreibt nie/)
     await ui.unmount()
@@ -670,7 +659,7 @@ describe('Agent Tree', () => {
 
   test('/clear beginnt den Baum neu, laufende Agenten bleiben stehen', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.agent.spawn({ prompt: 'P', description: 'Schon fertig', subagentType: 'Plan' } as never)
     await $.turn.complete({ turnId: 't1', agentId: 'sub-2', answer: 'ok', reason: 'answer', isAborted: false, durationMs: 5 } as never)
     await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as never)
@@ -684,7 +673,7 @@ describe('Agent Tree', () => {
 
   test('ein neuer Start des Moduls behält den Baum', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await startSession($)
     const ui = await $.ui.mount(pane(90))
     expect(await screen(ui)).toMatch(/Code lesen/)
@@ -693,7 +682,7 @@ describe('Agent Tree', () => {
 
   test('nach /clear bleiben gespeichertes Modell und Denkstufe', de, async ($, on) => {
     const seen = engine(on, [], {}, { model: 'sonnet', effort: 'low' })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as never)
     const ui = await $.ui.mount(pane(90))
     expect((await ui.find({ key: 'pick:new' }))?.props.label).toBe('Unteragenten-Modell: Sonnet · Low ▾')
@@ -704,7 +693,7 @@ describe('Agent Tree', () => {
 
   test('nach /agent-tree clear bleibt die Wahl der Sitzung', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:new')
     await ui.press({ key: 'choose:new:opus' })
@@ -716,7 +705,7 @@ describe('Agent Tree', () => {
 
   test('ein erneuter Start des Moduls überschreibt die Wahl der Sitzung nicht', de, async ($, on) => {
     const seen = engine(on, [], {}, { model: 'sonnet' })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:new')
     await ui.press({ key: 'choose:new:opus' })
@@ -811,7 +800,7 @@ describe('Agent Tree', () => {
 
   test('der Kasten zeigt die Denkstufe, mit der der Unteragent läuft', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:sub-1')
     await ui.press({ key: 'effort:sub-1:low' })
@@ -842,7 +831,7 @@ describe('Agent Tree', () => {
 
   test('nach dem Fortsetzen bleibt die gespeicherte Wahl', de, async ($, on) => {
     const seen = engine(on, [], {}, { model: 'sonnet', effort: 'low' })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's2' } } as never)
     await $.agent.spawn({ prompt: 'P.', description: 'Neu', subagentType: 'Plan' } as never)
     expect(seen.spawnModels.at(-1)).toBe('sonnet')
@@ -900,7 +889,7 @@ describe('Agent Tree', () => {
     expect(card).toContain(`AGENT TREE ${VERSION}`)
     expect(card).toMatch(/wurde aktualisiert/)
     expect(card).toMatch(/0\.7\.7 /)
-    expect(card).toMatch(/Eigenes Festtags-Logo für jedes Fest/)
+    expect(card).toMatch(/Prompt-Cache und Auto-Compact im Blick/)
     expect(card).not.toMatch(/Verlauf: Klick zeigt deine Frage oder den Bericht/)
     expect(card).not.toMatch(/Läuft im Code Mode/)
     expect(card).not.toMatch(/Sitzungsprotokoll/)
@@ -920,7 +909,7 @@ describe('Agent Tree', () => {
     const ui = await $.ui.mount(pane(90))
     const card = await screen(ui)
     expect(card).toContain(`AGENT TREE ${VERSION}`)
-    expect(card).toMatch(/Eigenes Festtags-Logo für jedes Fest/)
+    expect(card).toMatch(/Prompt-Cache und Auto-Compact im Blick/)
     expect(card).not.toMatch(/Läuft im Code Mode/)
     await ui.press({ key: 'notice:skip' })
     await ui.redraw()
@@ -997,13 +986,14 @@ describe('Agent Tree', () => {
     expect(festive).toMatch(/AGENT TREE/)
     expect(festive).toMatch(/Frohe Weihnachten!/)
     expect(festive).not.toMatch(/Sitzungsprotokoll/)
-    await clock.advance(6000)
-    await ui.redraw()
-    expect(await screen(ui)).not.toMatch(/Sitzungsprotokoll/)
-    await clock.advance(600)
-    await ui.redraw()
-    expect(await screen(ui)).toMatch(/Sitzungsprotokoll/)
     await ui.unmount()
+    await clock.advance(6000)
+    const later = await $.ui.mount(pane(90))
+    expect(await screen(later)).not.toMatch(/Sitzungsprotokoll/)
+    await clock.advance(600)
+    await later.redraw()
+    expect(await screen(later)).toMatch(/Sitzungsprotokoll/)
+    await later.unmount()
   })
 
   test('an Neujahr in einer schmalen Leiste das normale Logo ohne Gruß', introOn, async ($, on) => {
@@ -1348,18 +1338,18 @@ describe('Agent Tree', () => {
 
   test('englische Beschriftung, wenn die Sprache Englisch ist', { options: { language: 'en', intro: false, tips: false } }, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     const text = await screen(ui)
-    for (const word of [/Main session/, /Reports/, /Session log/, /Calls 1/, /Sub-agent model: Default ▾/, /to sub-agents/]) expect(text).toMatch(word)
-    expect(text).not.toMatch(/Hauptsitzung|Unteragenten|Sitzungsprotokoll|Aufrufe/)
-    expect(seen.status.at(-1)).toBe('Sub-agents [1/1] · advisor [1×]')
+    for (const word of [/Main session/, /Reports/, /Session log/, /Sub-agent model: Default ▾/, /to sub-agents/]) expect(text).toMatch(word)
+    expect(text).not.toMatch(/Hauptsitzung|Unteragenten|Sitzungsprotokoll/)
+    expect(seen.status.at(-1)).toBe('Sub-agents [1/1]')
     await ui.unmount()
   })
 
   test('Tasten an den Knöpfen: m, 0 bis 4, x', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect((await ui.find({ key: 'pick:new' }))?.props.hotkey).toBe('m')
     await steer(ui, 'pick:new')
@@ -1371,22 +1361,40 @@ describe('Agent Tree', () => {
     await ui.unmount()
   })
 
-  test('Schriftgrößen: Titel als heading, Nebenzeilen als footnote, Hinweise als caption', de, async ($, on) => {
+  test('die Desktop-App bekommt eine eigene Ansicht ohne Zeichenkunst', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount({ ...pane(90), surface: 'desktop' })
-    expect((await ui.find({ type: 'Text', text: /^AGENT TREE/ }))?.props.size).toBe('heading')
-    expect((await ui.find({ type: 'Text', text: /^ *Code lesen *$/ }))?.props.size).toBe('footnote')
-    expect((await ui.find({ type: 'Text', text: /^Sitzungsprotokoll$/ }))?.props.size).toBe('caption')
+    const drawn = await screen(ui)
+    expect(drawn).toMatch(/Opus 5\.5/)
+    expect(drawn).toMatch(/Code lesen/)
+    expect(drawn).not.toMatch(/[│┌▶░█]/)
+    await ui.press({ key: 'select:sub-1' })
+    await ui.redraw()
+    expect(await ui.find({ key: 'halt:sub-1' })).toBeDefined()
+    await ui.press({ key: 'tab:usage' })
+    await ui.redraw()
+    expect(await screen(ui)).toMatch(/"mono":true/)
     await ui.unmount()
     const terminal = await $.ui.mount(pane(90))
     expect(await screen(terminal)).toMatch(/AGENT TREE/)
     await terminal.unmount()
   })
 
+  test('ein Claude Code ohne feste Schriftbreite bekommt die Reiter ohne sie', de, async ($, on) => {
+    engine(on, [], { engine: '2.1.328' })
+    await oneAgent($)
+    const ui = await $.ui.mount({ ...pane(90), surface: 'desktop' })
+    await ui.press({ key: 'tab:usage' })
+    await ui.redraw()
+    expect(await screen(ui)).not.toMatch(/"mono"/)
+    expect(await screen(ui)).toMatch(/Code lesen/)
+    await ui.unmount()
+  })
+
   test('ein Klick auf den Typ zeigt Auftrag, Werkzeuge und letzte Antwort', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'detail:sub-1')
     await ui.redraw()
@@ -1424,7 +1432,7 @@ describe('Agent Tree', () => {
 
   test('Stopp: Werkzeuge werden abgelehnt, der nächste Schritt endet den Agenten', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'detail:sub-1')
     await ui.redraw()
@@ -1462,17 +1470,17 @@ describe('Agent Tree', () => {
 
   test('Kosten der Sitzung stehen im Kasten der Hauptsitzung', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.session.measure({ context: { window: 200000, tokens: 50000, percent: 25 }, rateLimits: [], cost: { usd: 1.5 }, changed: ['context', 'cost'] } as never)
     const ui = await $.ui.mount(pane(90))
     expect(await screen(ui)).toMatch(/Runde 1 · 1,50 \$/)
-    expect(seen.status.at(-1)).toBe('Unteragenten [1/1] · Berater [1×] · Kontext [25 %] · 1,50 $')
+    expect(seen.status.at(-1)).toBe('Unteragenten [1/1] · Kontext [25 %] · 1,50 $')
     await ui.unmount()
   })
 
   test('ein Agent, der bei angefordertem Stopp selbst berichtet, endet normal', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'detail:sub-1')
     await ui.redraw()
@@ -1526,7 +1534,7 @@ describe('Korrektur', () => {
 
   test('Code Mode: der Stopp endet den Agenten ohne SubagentHandback', de, async ($, on) => {
     engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'detail:sub-1')
     await ui.redraw()
@@ -1547,7 +1555,7 @@ describe('Korrektur', () => {
 
   test('Code Mode: eine Korrektur an einen laufenden Agenten geht per send, ohne Werkzeugnamen', de, async ($, on) => {
     const seen = engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nur lesen')
     await ui.unmount()
@@ -1561,7 +1569,7 @@ describe('Korrektur', () => {
 
   test('Code Mode: ein Codeblock steht als Schritt auf der Karte, und der Titel trägt das Kennzeichen', de, async ($, on) => {
     engine(on, [], { codeMode: true, stepTools: ['REPL', 'Poll'] })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await step($, { agentId: 'sub-1' })
     const ui = await $.ui.mount(pane(90))
     const text = await screen(ui)
@@ -1572,7 +1580,7 @@ describe('Korrektur', () => {
 
   test('Code Mode: die Korrektur geht per send ans Kind, der laufende Eltern-Agent bekommt nur eine Notiz', de, async ($, on) => {
     const seen = engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.agent.spawn({ prompt: 'Prüfe.', description: 'Unterauftrag', subagentType: 'general-purpose', parentAgentId: 'sub-1' } as never)
     await step($, { agentId: 'sub-2' })
     const ui = await $.ui.mount(pane(90))
@@ -1587,7 +1595,7 @@ describe('Korrektur', () => {
 
   test('Code Mode: endet der Agent vor dem Lesen, bleibt die Korrektur geschickt und nichts geht nach', de, async ($, on) => {
     const seen = engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nur lesen')
     await $.turn.complete({ answer: 'OK', durationMs: 900, isAborted: false, turnId: 't1', agentId: 'sub-1', reason: 'answer' })
@@ -1601,7 +1609,7 @@ describe('Korrektur', () => {
 
   test('Code Mode: auch der kompakte Titel trägt das Kennzeichen', de, async ($, on) => {
     engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90, 30))
     expect(await screen(ui)).toMatch(/CODE MODE/)
     await ui.unmount()
@@ -1609,7 +1617,7 @@ describe('Korrektur', () => {
 
   test('Code Mode: eine ungelesene Korrektur gilt nach einem Stopp als nicht zugestellt', de, async ($, on) => {
     engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -1622,7 +1630,7 @@ describe('Korrektur', () => {
 
   test('Code Mode: nach dem Stopp bleiben Aufrufe aus weiterlaufendem Code gesperrt', de, async ($, on) => {
     engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'detail:sub-1')
     await ui.redraw()
@@ -1636,7 +1644,7 @@ describe('Korrektur', () => {
 
   test('ohne Code Mode laufen Aufrufe eines gestoppten Agenten wie bisher an der Sperre vorbei', de, async ($, on) => {
     engine(on, [], { codeMode: false })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'detail:sub-1')
     await ui.redraw()
@@ -1667,7 +1675,7 @@ describe('Korrektur', () => {
 
   test('ein am Codeblock erkannter Code Mode bleibt, wenn die Werkzeugliste erneut ohne Code-Werkzeug kommt', de, async ($, on) => {
     engine(on, [], { codeMode: false, stepTools: ['REPL'] })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await startSession($)
     const ui = await $.ui.mount(pane(90))
     expect(await screen(ui)).toMatch(/CODE MODE/)
@@ -1676,7 +1684,7 @@ describe('Korrektur', () => {
 
   test('ein Codeblock der Hauptsitzung erkennt den Code Mode, der Stopp eines Unteragenten kommt dann ohne Werkzeugaufruf', de, async ($, on) => {
     engine(on, [], { codeMode: false, mainStepTools: ['REPL'] })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect(await screen(ui)).toMatch(/CODE MODE/)
     await steer(ui, 'detail:sub-1')
@@ -1690,7 +1698,7 @@ describe('Korrektur', () => {
 
   test('Code Mode: Aufrufe eines normal beendeten Agenten bleiben erlaubt', de, async ($, on) => {
     engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.turn.complete({ answer: 'OK', durationMs: 900, isAborted: false, turnId: 't1', agentId: 'sub-1', reason: 'answer' })
     const later = await $.tool.call({ tool: 'Bash', command: 'echo weiter', agentId: 'sub-1' } as never)
     expect(JSON.stringify(later)).not.toMatch(/gestoppt/)
@@ -1698,7 +1706,7 @@ describe('Korrektur', () => {
 
   test('ohne Code Mode kein Kennzeichen und kein Codeschritt', de, async ($, on) => {
     engine(on, [], { codeMode: false, stepTools: ['Bash'] })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await step($, { agentId: 'sub-1' })
     const ui = await $.ui.mount(pane(90))
     const text = await screen(ui)
@@ -1709,7 +1717,7 @@ describe('Korrektur', () => {
 
   test('eine Korrektur an einen laufenden Agenten geht per send, die Hauptsitzung erfährt sie', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nur lesen')
     await ui.unmount()
@@ -1725,7 +1733,7 @@ describe('Korrektur', () => {
 
   test('nach dem nächsten Schritt ist die Korrektur gelesen und hält die Rückgabe nicht mehr an', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nur lesen')
     await ui.unmount()
@@ -1736,7 +1744,7 @@ describe('Korrektur', () => {
 
   test('an einen fertigen Agenten geht die Korrektur per send', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.turn.complete({ answer: 'OK', durationMs: 900, isAborted: false, turnId: 't1', agentId: 'sub-1', reason: 'answer' })
     const ui = await openDetail($)
     await sayCommand($, 'Bitte noch die Tests')
@@ -1752,7 +1760,7 @@ describe('Korrektur', () => {
 
   test('eine ungelesene Korrektur hält SubagentHandback einmal an', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nur lesen')
     await ui.unmount()
@@ -1766,7 +1774,7 @@ describe('Korrektur', () => {
 
   test('ein angeforderter Stopp hat Vorrang vor der Korrektur', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nur lesen')
     await steer(ui, 'halt:sub-1')
@@ -1777,7 +1785,7 @@ describe('Korrektur', () => {
 
   test('leerer Text schickt nichts', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, '   ')
     await ui.redraw()
@@ -1788,7 +1796,7 @@ describe('Korrektur', () => {
 
   test('lehnt Claude Code die Zustellung ab, meldet sich die Korrektur in der Statuszeile und im Protokoll', de, async ($, on) => {
     const seen = engine(on, [], { send: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nur lesen')
     await ui.redraw()
@@ -1801,7 +1809,7 @@ describe('Korrektur', () => {
 
   test('ein langer Text geht ganz an den Agenten', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'x'.repeat(5000))
     await ui.unmount()
@@ -1819,13 +1827,13 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('in der Zeilenansicht bleibt das Zeichen der Korrektur trotz langer Beschreibung sichtbar', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const wide = await openDetail($)
     await sayCommand($, 'Nur lesen')
     await wide.unmount()
     const ui = await $.ui.mount(pane(38))
     const label = String((await ui.find({ key: 'select:sub-1' }))?.props.label ?? '')
-    expect(label).toMatch(/^(▸ )?◐ läuft ✉ · /)
+    expect(label).toMatch(/^läuft ✉ · Explore · /)
     await ui.unmount()
   })
 
@@ -1833,7 +1841,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('nach einem angeforderten Stopp geht nichts weiter an den Agenten', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -1845,7 +1853,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('eine eingereihte Korrektur hält den Abschluss einmal an, nach dem Lesen geht er durch', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await ui.unmount()
@@ -1858,7 +1866,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('endet ein Agent vor dem Lesen, bleibt die Korrektur geschickt und nichts geht nach; geweckt liest er sie', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await $.turn.complete(finished)
@@ -1876,7 +1884,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
   test('ein Schritt während des Sendens der zweiten Korrektur zählt sie nicht als gelesen, beim Ende bleibt sie geschickt', de, async ($, on) => {
     const refuse: { onSend?: () => Promise<unknown> } = {}
     const seen = engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Erstens A')
     refuse.onSend = () => step($, { agentId: 'sub-1' })
@@ -1894,7 +1902,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
   test('scheitert dieselbe Korrektur beim zweiten Mal, bleibt die erste beim Ende geschickt', de, async ($, on) => {
     const refuse = { send: false }
     const seen = engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     refuse.send = true
@@ -1910,7 +1918,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('mehrere Korrekturen gehen einzeln per send, beim Ende geht nichts nach', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Erstens A')
     await sayCommand($, 'Zweitens B')
@@ -1922,7 +1930,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('nach /agent-tree clear gilt eine ungelesene Korrektur an einen laufenden Agenten beim Ende nicht als verloren', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await ui.unmount()
@@ -1935,7 +1943,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('Code Mode: Korrektur, Stoppwunsch, der Agent endet selbst: geweckt wird er sofort gestoppt', de, async ($, on) => {
     const seen = engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -1957,7 +1965,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('Korrektur, Stoppwunsch, der Agent berichtet selbst: der Schritt mit der wartenden Nachricht wird gestoppt', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -1972,7 +1980,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
   test('Stoppwunsch überholt: nach eigener Abgabe und Ende wird ein Weckruf binnen 60 s gestoppt', de, async ($, on) => {
     const clock = mock.clock(on, { now: 1_000_000 })
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await steer(ui, 'halt:sub-1')
     await $.tool.call({ tool: 'SubagentHandback', message: 'OK', agentId: 'sub-1' } as never)
@@ -1987,7 +1995,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('Stopp beim Wecken ohne turn.start: die Karte zeigt gestoppt, eine neue Nachricht des Nutzers läuft', de, async ($, on) => {
     const seen = engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -2008,7 +2016,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('Stopp beim Wecken, das Ende des Weckrufs kommt nie an: eine neue Nachricht des Nutzers läuft trotzdem', de, async ($, on) => {
     const seen = engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -2024,27 +2032,28 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
   test('nach einem Stopp beim Wecken läuft ein späterer Weckruf ohne Zutun des Nutzers normal', de, async ($, on) => {
     const clock = mock.clock(on, { now: 1_000_000 })
     const seen = engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
     await $.turn.complete(finished)
     const woken = await step($, { agentId: 'sub-1' })
     await $.turn.complete({ ...finished, answer: woken.answer })
+    await ui.unmount()
     await clock.advance(120_000)
     const before = seen.stepModels.length
     await step($, { agentId: 'sub-1' })
     expect(seen.stepModels.length - before).toBe(1)
-    await ui.redraw()
-    expect(await screen(ui)).toMatch(/läuft/)
+    const later = await $.ui.mount(pane(90))
+    expect(await screen(later)).toMatch(/läuft/)
     const call = await $.tool.call({ tool: 'Bash', command: 'echo weiter', agentId: 'sub-1' } as never)
     expect(JSON.stringify(call)).not.toMatch(/gestoppt/)
-    await ui.unmount()
+    await later.unmount()
   })
 
   test('ein geweckter Agent ohne Startsignal steht beim ersten Schritt wieder als laufend da und lässt sich stoppen', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await $.turn.complete(finished)
     await ui.redraw()
@@ -2062,7 +2071,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('die eigene Abgabe im Stopp zählt als Werkzeugaufruf', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await steer(ui, 'halt:sub-1')
     await $.tool.call({ tool: 'SubagentHandback', message: 'Mein Bericht', agentId: 'sub-1' } as never)
@@ -2072,7 +2081,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('Abgabe im Stopp, Ende mit Fehler, Fortsetzung und normales Ende: der nächste Weckruf läuft', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await steer(ui, 'halt:sub-1')
     await $.tool.call({ tool: 'SubagentHandback', message: 'Mein Bericht', agentId: 'sub-1' } as never)
@@ -2089,7 +2098,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
   test('scheitert das Senden nach einem überholten Stopp, bleibt der Halt für den wartenden Weckruf bestehen', de, async ($, on) => {
     const refuse = { send: false }
     const seen = engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -2107,7 +2116,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
   test('Stoppwunsch überholt: nach 60 s läuft ein geweckter Agent normal', de, async ($, on) => {
     const clock = mock.clock(on, { now: 1_000_000 })
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await steer(ui, 'halt:sub-1')
     await $.turn.complete(finished)
@@ -2122,7 +2131,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('Stoppwunsch überholt: schreibt der Nutzer dem Agenten danach selbst, läuft er', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await steer(ui, 'halt:sub-1')
     await $.turn.complete(finished)
@@ -2135,7 +2144,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('Stoppwunsch überholt: endet der Agent mit Fehler, wird ein späterer Weckruf nicht gestoppt', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -2148,7 +2157,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('Stoppwunsch überholt: nach /agent-tree clear klebt der Stopp nicht an einem Agenten, der nicht mehr im Baum steht', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -2168,7 +2177,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
   test('scheitert der Agent, während die Korrektur gesendet wird, gilt sie als nicht zugestellt', de, async ($, on) => {
     const refuse: { onSend?: () => Promise<unknown> } = {}
     const seen = engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     refuse.onSend = () => $.turn.complete({ ...finished, answer: '', reason: 'error' })
     await sayCommand($, 'Nimm b.ts')
@@ -2183,7 +2192,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('einem Agenten im Stopp wird nichts mehr geschickt, die Nachricht gilt sofort als nicht zugestellt', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await steer(ui, 'halt:sub-1')
     const said = await sayCommand($, 'Nimm b.ts')
@@ -2198,7 +2207,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('lehnt ein anderer Hook die eigene Abgabe ab, bleibt der Stopp bestehen', de, async ($, on) => {
     const seen = engine(on, [], { denyHandback: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await steer(ui, 'halt:sub-1')
     const own = await $.tool.call({ tool: 'SubagentHandback', message: 'Mein Bericht', agentId: 'sub-1' } as never)
@@ -2212,7 +2221,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('an einen fehlgeschlagenen Agenten geht nichts nach, die Korrektur gilt als nicht zugestellt', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await $.turn.complete({ ...finished, answer: '', reason: 'error' })
@@ -2224,7 +2233,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('gilt die Korrektur an ein Kind als nicht zugestellt, erfährt das auch der laufende Eltern-Agent', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.agent.spawn({ prompt: 'Prüfe.', description: 'Unterauftrag', subagentType: 'general-purpose', parentAgentId: 'sub-1' } as never)
     await step($, { agentId: 'sub-2' })
     await sayCommand($, 'Nur lesen', 'sub-2')
@@ -2235,7 +2244,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('ein beendeter Eltern-Agent bekommt keine Verlustnotiz', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.agent.spawn({ prompt: 'Prüfe.', description: 'Unterauftrag', subagentType: 'general-purpose', parentAgentId: 'sub-1' } as never)
     await step($, { agentId: 'sub-2' })
     await sayCommand($, 'Nur lesen', 'sub-2')
@@ -2250,7 +2259,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
   test('endet der Eltern-Agent, während die Korrektur an sein Kind läuft, bekommt er keine Notiz', de, async ($, on) => {
     const refuse: { onSend?: () => Promise<unknown> } = {}
     const seen = engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.agent.spawn({ prompt: 'Prüfe.', description: 'Unterauftrag', subagentType: 'general-purpose', parentAgentId: 'sub-1' } as never)
     await step($, { agentId: 'sub-2' })
     refuse.onSend = () => $.turn.complete(finished)
@@ -2261,7 +2270,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('nach einem Stopp bleibt keine ungelesene Korrektur als geschickt stehen', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -2275,7 +2284,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('in der Zeilenansicht steht beim Stoppen „hält an“', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(38))
     await steer(ui, 'halt:sub-1')
     for (let i = 0; i < 3; i++) await ui.redraw()
@@ -2304,7 +2313,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('eine gelesene Korrektur wird beim Ende nicht nachgeschickt', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nimm b.ts')
     await ui.unmount()
@@ -2316,7 +2325,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
   test('scheitert eine zweite Korrektur, bleibt die erste offen', de, async ($, on) => {
     const refuse = { send: false }
     engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Erste Korrektur')
     refuse.send = true
@@ -2331,7 +2340,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
   test('ein per send neu gestarteter Agent liest die Korrektur schon im ersten Schritt', de, async ($, on) => {
     const refuse: { onSend?: () => Promise<unknown> } = {}
     engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.turn.complete(finished)
     refuse.onSend = () => step($, { agentId: 'sub-1' })
     const ui = await openDetail($)
@@ -2343,7 +2352,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('bei verschachtelten Agenten erfährt auch der laufende Eltern-Agent die Korrektur', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.agent.spawn({ prompt: 'Prüfe.', description: 'Unterauftrag', subagentType: 'general-purpose', parentAgentId: 'sub-1' } as never)
     await step($, { agentId: 'sub-2' })
     const ui = await $.ui.mount(pane(90))
@@ -2357,7 +2366,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('der Kasten zeigt geschickt und gelesen, der Detailkasten nennt den Stand', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openDetail($)
     await sayCommand($, 'Nur lesen')
     await ui.redraw()
@@ -2372,7 +2381,7 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 
   test('der Stopp-Knopf am Kasten stoppt den Agenten', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'select:sub-1' })
     expect(await ui.find({ key: 'halt:sub-1' })).toBeDefined()
@@ -2388,9 +2397,9 @@ describe('Textfeld, Status und Stopp am Kasten', () => {
 })
 
 describe('Sichtbarkeit beim Korrigieren', () => {
-  test('der Agent mit offenem Detailkasten bleibt als Kasten sichtbar', de, async ($, on) => {
+  test('der Agent mit offenem Detailkasten bleibt sichtbar', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.agent.spawn({ prompt: 'B.', description: 'Tests prüfen', subagentType: 'general-purpose' } as never)
     await $.agent.spawn({ prompt: 'C.', description: 'Doku holen', subagentType: 'general-purpose' } as never)
     for (const name of ['D', 'E', 'F']) await $.agent.spawn({ prompt: `${name}.`, description: `Teil ${name}`, subagentType: 'general-purpose' } as never)
@@ -2398,7 +2407,7 @@ describe('Sichtbarkeit beim Korrigieren', () => {
     const tall = await $.ui.mount(pane(73, 90))
     await steer(tall, 'detail:sub-6')
     await tall.unmount()
-    const ui = await $.ui.mount(pane(73, 46))
+    const ui = await $.ui.mount(pane(73, 34))
     expect(await screen(ui)).toMatch(/weitere/)
     expect(await ui.find({ key: 'ag:sub-6' })).toBeDefined()
     await ui.unmount()
@@ -2408,7 +2417,7 @@ describe('Sichtbarkeit beim Korrigieren', () => {
 describe('Modellwahl, Zeile und Fokus', () => {
   test('die Modellwahl heißt Unteragenten-Modell', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect((await ui.find({ key: 'pick:new' }))?.props.label).toBe('Unteragenten-Modell: Standard ▾')
     await ui.unmount()
@@ -2416,170 +2425,9 @@ describe('Modellwahl, Zeile und Fokus', () => {
 
   test('die Zeile „an Unteragenten“ bricht bei schmaler Leiste um', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(62))
     expect(await screen(ui)).toMatch(/"key":"label","flexDirection":"row","flexWrap":"wrap"/)
-    await ui.unmount()
-  })
-})
-
-describe('Berater per Knopf', () => {
-  test('lehnt Claude Code das Modell ab, zeigt die Leiste weiter aus und nennt den Grund', de, async ($, on) => {
-    const seen = engine(on, [], { advisorFails: 'Invalid advisor model: API error: 400 · model not changed' })
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(90))
-    await ui.press({ key: 'advisor:toggle' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect(seen.commands.at(-1)).toEqual({ command: 'advisor', args: 'opus' })
-    expect((await ui.find({ key: 'advisor:toggle' }))?.props.label).toBe('einschalten')
-    expect(seen.toasts.join(' ')).toMatch(/Claude Code hat den Berater nicht umgestellt/)
-    await ui.unmount()
-  })
-
-  test('ein Berater unter dem Hauptmodell heißt nur Unteragenten, nicht auf Abruf', de, async ($, on) => {
-    const seen = engine(on)
-    await startSession($)
-    await $.turn.start({ text: 'Prüf das Auth-Modul', turnId: 't1' })
-    await step($, { model: 'claude-fable-5-2' })
-    const ui = await $.ui.mount(pane(200))
-    await ui.press({ key: 'advisor:menu' })
-    await ui.redraw()
-    await ui.press({ key: 'advisorpick:opus' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect(seen.commands.at(-1)).toEqual({ command: 'advisor', args: 'opus' })
-    const shown = await screen(ui)
-    expect(shown).toContain('BERATER OPUS NUR FÜR UNTERAGENTEN')
-    expect(shown).not.toContain('AUF ABRUF')
-    expect(seen.toasts.join(' ')).toMatch(/Opus ist schwächer als Fable 5\.2 und berät nur Unteragenten/)
-    await ui.press({ key: 'advisor:menu' })
-    await ui.redraw()
-    await ui.press({ key: 'advisorpick:fable' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect(await screen(ui)).toContain('BERATER FABLE AUF ABRUF')
-    await ui.unmount()
-  })
-
-  test('ein Berater auf gleicher Stufe ist auf Abruf', de, async ($, on) => {
-    engine(on)
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(200))
-    await ui.press({ key: 'advisor:toggle' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    const shown = await screen(ui)
-    expect(shown).toContain('BERATER OPUS AUF ABRUF')
-    expect(shown).not.toContain('UNTERAGENTEN')
-    await ui.unmount()
-  })
-
-  test('ohne Rang für das Hauptmodell bleibt der Berater aus', de, async ($, on) => {
-    const seen = engine(on, [], { advisorFails: "Advisor disabled \u2014 base model 'claude-haiku' has no advisor rank in the model catalog." })
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(90))
-    await ui.press({ key: 'advisor:toggle' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect((await ui.find({ key: 'advisor:toggle' }))?.props.label).toBe('einschalten')
-    expect(seen.toasts.join(' ')).toMatch(/Claude Code hat den Berater nicht umgestellt/)
-    await ui.unmount()
-  })
-
-  test('der Knopf schaltet den Berater über /advisor ein und wieder aus', de, async ($, on) => {
-    const seen = engine(on)
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(90))
-    expect((await ui.find({ key: 'advisor:toggle' }))?.props.label).toBe('einschalten')
-    await ui.press({ key: 'advisor:toggle' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect(seen.commands.at(-1)).toEqual({ command: 'advisor', args: 'opus' })
-    expect((await ui.find({ key: 'advisor:toggle' }))?.props.label).toBe('ausschalten')
-    expect(await screen(ui)).toMatch(/Opus/)
-    await ui.press({ key: 'advisor:toggle' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect(seen.commands.at(-1)).toEqual({ command: 'advisor', args: 'off' })
-    expect((await ui.find({ key: 'advisor:toggle' }))?.props.label).toBe('einschalten')
-    await ui.unmount()
-  })
-
-  test('das Modell des Beraters lässt sich über ein Drop-down wählen', de, async ($, on) => {
-    const seen = engine(on)
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(90))
-    await ui.press({ key: 'advisor:menu' })
-    await ui.redraw()
-    for (const name of ['sonnet', 'opus', 'fable']) expect(await ui.find({ key: `advisorpick:${name}` })).toBeDefined()
-    expect(await ui.find({ key: 'advisorpick:haiku' })).toBeUndefined()
-    await ui.press({ key: 'advisorpick:sonnet' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect(seen.commands.at(-1)).toEqual({ command: 'advisor', args: 'sonnet' })
-    expect(await ui.find({ key: 'advisorpick:sonnet' })).toBeUndefined()
-    expect((await ui.find({ key: 'advisor:menu' }))?.props.label).toBe('Sonnet ▾')
-    await ui.press({ key: 'advisor:toggle' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect(seen.commands.at(-1)).toEqual({ command: 'advisor', args: 'off' })
-    await ui.press({ key: 'advisor:toggle' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect(seen.commands.at(-1)).toEqual({ command: 'advisor', args: 'sonnet' })
-    await ui.unmount()
-  })
-
-  test('auch in der schmalen Leiste gibt es die Modellwahl des Beraters', de, async ($, on) => {
-    const seen = engine(on)
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(62))
-    await ui.press({ key: 'advisor:menu' })
-    await ui.redraw()
-    await ui.press({ key: 'advisorpick:fable' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect(seen.commands.at(-1)).toEqual({ command: 'advisor', args: 'fable' })
-    await ui.unmount()
-  })
-
-  test('nur Modelle aus Claude Codes Menü stehen zur Wahl', de, async ($, on) => {
-    engine(on, [], { model: 'default', modelOptions: ['default', 'sonnet', 'opus'] })
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(90))
-    await ui.press({ key: 'advisor:menu' })
-    await ui.redraw()
-    expect(await ui.find({ key: 'advisorpick:fable' })).toBeUndefined()
-    expect(await ui.find({ key: 'advisorpick:opus' })).toBeDefined()
-    await ui.unmount()
-  })
-
-  test('kommt die Einstellung verzögert an, wartet die Leiste darauf und zeigt dann den neuen Stand', de, async ($, on) => {
-    engine(on, [], { lag: true })
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(90))
-    await ui.press({ key: 'advisor:toggle' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect((await ui.find({ key: 'advisor:toggle' }))?.props.label).toBe('ausschalten')
-    await ui.unmount()
-  })
-
-  test('lehnt Claude Code den Befehl ab, bleibt die Eingabe unberührt und eine Meldung erscheint', de, async ($, on) => {
-    const seen = engine(on, [], { command: true })
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(90))
-    await ui.press({ key: 'advisor:toggle' })
-    for (let i = 0; i < 3; i++) await ui.redraw()
-    expect(seen.fills).toEqual([])
-    expect(seen.toasts.join(' ')).toMatch(/advisor/)
-    await ui.unmount()
-  })
-
-  test('ohne /advisor zeigt die Leiste keinen Berater-Knopf', de, async ($, on) => {
-    engine(on, [], { noAdvisor: true })
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(90))
-    expect(await ui.find({ key: 'advisor:toggle' })).toBeUndefined()
-    await ui.unmount()
-  })
-
-  test('ein Umschalten von Hand kommt beim nächsten Zug in der Leiste an', de, async ($, on) => {
-    const seen = engine(on)
-    await oneAgentWithAdvisor($)
-    seen.settings.advisorModel = 'opus'
-    await $.turn.start({ text: 'Weiter', turnId: 't2' })
-    const ui = await $.ui.mount(pane(90))
-    expect((await ui.find({ key: 'advisor:toggle' }))?.props.label).toBe('ausschalten')
     await ui.unmount()
   })
 })
@@ -2587,7 +2435,7 @@ describe('Berater per Knopf', () => {
 describe('Fast Mode per Knopf', () => {
   test('der Knopf zeigt den Stand aus Claude Codes Einstellungsmenü und liegt auf der Taste f', de, async ($, on) => {
     engine(on, [], { fast: false })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     const button = await ui.find({ key: 'fast:toggle' })
     expect(button?.props.label).toBe('↯ Fast Mode: aus')
@@ -2597,7 +2445,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('ist der Fast Mode beim Start an, steht der Knopf auf an', de, async ($, on) => {
     engine(on, [], { fast: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect((await ui.find({ key: 'fast:toggle' }))?.props.label).toBe('↯ Fast Mode: an')
     await ui.unmount()
@@ -2605,7 +2453,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('ohne Fast-Mode-Zeile in Claude Code zeigt die Leiste keinen Knopf', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect(await ui.find({ key: 'fast:toggle' })).toBeUndefined()
     await ui.unmount()
@@ -2613,7 +2461,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('der Knopf schaltet den Fast Mode über /fast ein und wieder aus', de, async ($, on) => {
     const seen = engine(on, [], { fast: false })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'fast:toggle' })
     for (let i = 0; i < 3; i++) await ui.redraw()
@@ -2629,7 +2477,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('stellt Claude Code nicht um, bleibt der Knopf beim alten Stand und eine Meldung erscheint', de, async ($, on) => {
     const seen = engine(on, [], { fast: false, fastFails: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'fast:toggle' })
     for (let i = 0; i < 3; i++) await ui.redraw()
@@ -2641,7 +2489,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('lehnt Claude Code den Befehl /fast ab, erscheint eine Meldung', de, async ($, on) => {
     const seen = engine(on, [], { fast: false, command: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'fast:toggle' })
     for (let i = 0; i < 3; i++) await ui.redraw()
@@ -2652,7 +2500,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('ein Umschalten von Hand kommt beim nächsten Zug in der Leiste an', de, async ($, on) => {
     const seen = engine(on, [], { fast: false })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     for (const row of seen.rows) row.value = true
     await $.turn.start({ text: 'Weiter', turnId: 't2' })
     const ui = await $.ui.mount(pane(90))
@@ -2662,7 +2510,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('ein getipptes /fast lässt das Mod unberührt, der Knopf folgt mit dem nächsten Zug', de, async ($, on) => {
     engine(on, [], { fast: false })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await $.command.run({ command: 'fast', args: 'on', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } })
     for (let i = 0; i < 3; i++) await ui.redraw()
@@ -2675,7 +2523,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('verschwindet die Zeile aus dem Einstellungsmenü, verschwindet der Knopf', de, async ($, on) => {
     const seen = engine(on, [], { fast: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     seen.rows.length = 0
     await $.turn.start({ text: 'Weiter', turnId: 't2' })
     const ui = await $.ui.mount(pane(90))
@@ -2685,7 +2533,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('auf Englisch heißt der Stand on und off', { options: { language: 'en', intro: false, tips: false } }, async ($, on) => {
     engine(on, [], { fast: false })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect((await ui.find({ key: 'fast:toggle' }))?.props.label).toBe('↯ Fast mode: off')
     await ui.press({ key: 'fast:toggle' })
@@ -2696,7 +2544,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('die Hilfe führt die Taste f, sobald es den Knopf gibt', de, async ($, on) => {
     engine(on, [], { fast: false })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:help' })
     await ui.redraw()
@@ -2706,13 +2554,13 @@ describe('Fast Mode per Knopf', () => {
 
   test('die Hilfe nennt die eigene Version, das Neue und das Kennzeichen des Code Mode', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:help' })
     await ui.redraw()
     const text = await screen(ui)
     expect(text).toContain(`Zuletzt neu, Stand ${VERSION}`)
-    expect(text).toContain('Eigenes Festtags-Logo für jedes Fest')
+    expect(text).toContain('Prompt-Cache und Auto-Compact im Blick')
     expect(text).toContain('„CODE MODE“ im Titel: die Sitzung läuft im Code Mode.')
     await ui.unmount()
   })
@@ -2752,7 +2600,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('passt der Inhalt nicht ins Fenster, steht rechts ein Scrollbalken', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(50, 10))
     await ui.press({ key: 'tab:help' })
     await ui.redraw()
@@ -2765,7 +2613,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('passt alles ins Fenster, gibt es keinen Scrollbalken', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90, 400))
     await ui.press({ key: 'tab:help' })
     await ui.redraw()
@@ -2775,7 +2623,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('ohne den Knopf führt die Hilfe die Taste f nicht', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:help' })
     await ui.redraw()
@@ -2785,7 +2633,7 @@ describe('Fast Mode per Knopf', () => {
 
   test('nach /clear bleibt der Knopf mit seinem Stand stehen', de, async ($, on) => {
     engine(on, [], { fast: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as never)
     const ui = await $.ui.mount(pane(90))
     expect((await ui.find({ key: 'fast:toggle' }))?.props.label).toBe('↯ Fast Mode: an')
@@ -2806,7 +2654,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('der Knopf Aussehen hat die Taste a und öffnet alle Möglichkeiten', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect((await ui.find({ key: 'look:open' }))?.props.hotkey).toBe('a')
     await ui.press({ key: 'look:open' })
@@ -2825,7 +2673,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('ein Stil wirkt sofort und wird gespeichert', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openLook($)
     await ui.press({ key: 'look:style:braille' })
     await ui.redraw()
@@ -2838,7 +2686,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('ein Farbschema färbt mit seinen Werten', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openLook($)
     await ui.press({ key: 'look:colors:light' })
     await ui.redraw()
@@ -2849,37 +2697,37 @@ describe('Aussehen in der Leiste', () => {
 
   test('Teile lassen sich aus- und wieder einblenden, die Wahl wird gespeichert', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
+    await $.session.measure({ context: { window: 200000, tokens: 50000, percent: 25 }, rateLimits: [], promptCache: { ttl: '1h', expiresAt: Date.now() + 1_800_000 }, changed: ['context', 'promptCache'] } as never)
     const ui = await openLook($)
-    for (const part of ['advisor', 'local', 'log', 'limits']) expect((await ui.find({ key: `lookpart:${part}` }))?.props.variant).toBe('primary')
-    expect(await ui.find({ key: 'advisor:toggle' })).toBeDefined()
-    await ui.press({ key: 'lookpart:advisor' })
+    for (const part of ['cache', 'local', 'log', 'limits']) expect((await ui.find({ key: `lookpart:${part}` }))?.props.variant).toBe('primary')
+    expect(await screen(ui)).toMatch(/Prompt-Cache/)
+    await ui.press({ key: 'lookpart:cache' })
     await ui.press({ key: 'lookpart:log' })
     await ui.redraw()
-    expect(await ui.find({ key: 'advisor:toggle' })).toBeUndefined()
+    expect(await screen(ui)).not.toMatch(/warm, noch/)
     expect(await screen(ui)).not.toMatch(/Sitzungsprotokoll/)
     expect(await screen(ui)).not.toContain('┄▶')
-    expect((await ui.find({ key: 'lookpart:advisor' }))?.props.variant).toBeUndefined()
-    expect(seen.storeSets.at(-1)).toEqual({ key: 'look', value: { ...DEFAULT_LOOK, hidden: ['advisor', 'log'] } })
-    await ui.press({ key: 'lookpart:advisor' })
+    expect((await ui.find({ key: 'lookpart:cache' }))?.props.variant).toBeUndefined()
+    expect(seen.storeSets.at(-1)).toEqual({ key: 'look', value: { ...DEFAULT_LOOK, hidden: ['cache', 'log'] } })
+    await ui.press({ key: 'lookpart:cache' })
     await ui.redraw()
-    expect(await ui.find({ key: 'advisor:toggle' })).toBeDefined()
+    expect(await screen(ui)).toMatch(/Prompt-Cache/)
     expect(seen.storeSets.at(-1)).toEqual({ key: 'look', value: { ...DEFAULT_LOOK, hidden: ['log'] } })
     await ui.unmount()
   })
 
   test('ausgeblendete Teile bleiben beim nächsten Start aus', de, async ($, on) => {
-    engine(on, [], {}, { look: { ...DEFAULT_LOOK, hidden: ['advisor', 'log'] } })
-    await oneAgentWithAdvisor($)
+    engine(on, [], {}, { look: { ...DEFAULT_LOOK, hidden: ['cache', 'log'] } })
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
-    expect(await ui.find({ key: 'advisor:toggle' })).toBeUndefined()
     expect(await screen(ui)).not.toMatch(/Sitzungsprotokoll/)
     await ui.unmount()
   })
 
   test('im hellen Farbthema hat die Leiste ein eigenes Aussehen, das dunkle bleibt', de, async ($, on) => {
     const seen = engine(on, [], { theme: 'light' }, { look: { ...DEFAULT_LOOK, colors: 'retro' } })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openLook($)
     expect(await screen(ui)).toContain('helle Farbthema')
     expect(await screen(ui)).toContain(PALETTES.retro.agent)
@@ -2892,7 +2740,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('im dunklen Farbthema gilt das dunkle Aussehen, nicht das helle', de, async ($, on) => {
     engine(on, [], { theme: 'dark' }, { look: { ...DEFAULT_LOOK, colors: 'retro' }, 'look:light': { ...DEFAULT_LOOK, colors: 'light' } })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect(await screen(ui)).toContain(PALETTES.retro.agent)
     await ui.unmount()
@@ -2900,7 +2748,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('steht das Farbthema auf auto, gilt ein gemeinsames Aussehen ohne Hinweis', de, async ($, on) => {
     const seen = engine(on, [], { theme: 'auto' })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openLook($)
     expect(await screen(ui)).not.toContain('Farbthema')
     await ui.press({ key: 'look:colors:mono' })
@@ -2908,23 +2756,9 @@ describe('Aussehen in der Leiste', () => {
     await ui.unmount()
   })
 
-  test('× schließt auch die Modellwahl des Beraters', de, async ($, on) => {
-    engine(on)
-    await oneAgentWithAdvisor($)
-    const ui = await $.ui.mount(pane(90))
-    await ui.press({ key: 'advisor:menu' })
-    await ui.redraw()
-    expect(await ui.find({ key: 'advisorpick:opus' })).toBeDefined()
-    await ui.press({ key: 'look:open' })
-    await ui.press({ key: 'look:close' })
-    await ui.redraw()
-    expect(await ui.find({ key: 'advisorpick:opus' })).toBeUndefined()
-    await ui.unmount()
-  })
-
   test('lässt sich eine Einstellung nicht speichern, sagt die Leiste das einmal', de, async ($, on) => {
     const seen = engine(on, [], { storeSet: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openLook($)
     await ui.press({ key: 'look:style:hud' })
     await ui.press({ key: 'look:colors:mono' })
@@ -2936,7 +2770,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('eine gespeicherte Wahl gilt beim Start', de, async ($, on) => {
     engine(on, [], {}, { look: { style: 'ascii', colors: 'retro' } })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     const text = await screen(ui)
     expect(text).toContain(PALETTES.retro.agent)
@@ -2946,7 +2780,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('zurück auf Standard setzt alles zurück', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openLook($)
     await ui.press({ key: 'look:style:hud' })
     await ui.press({ key: 'look:colors:mono' })
@@ -2959,7 +2793,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('der Befehl stellt Stil, Farben und Licht um', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     expect((await command($, 'stil braille')).text).toMatch(/Braille/)
     expect((await command($, 'farben retro')).text).toMatch(/Retro/)
     expect((await command($, 'licht gold')).text).toMatch(/Gold/)
@@ -2968,7 +2802,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('ein unbekannter Name nennt die Möglichkeiten', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const text = (await command($, 'stil zickzack')).text ?? ''
     expect(text).toMatch(/Linie/)
     expect(text).toMatch(/ASCII/)
@@ -2977,7 +2811,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('bei 38 Spalten sind alle Knöpfe der Auswahl da', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await openLook($, 38)
     for (const row of ['style', 'colors', 'light'] as const) {
       for (const id of LOOK_OPTIONS[row]) expect(await ui.find({ key: `look:${row}:${id}` })).toBeDefined()
@@ -2987,7 +2821,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('mit Bewegung färbt die Lichtfarbe eine Zelle des Balkens', de, async ($, on) => {
     engine(on, [], {}, { look: { light: 'gold' } })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect(await screen(ui)).toContain('#F2C14E')
     await ui.unmount()
@@ -2995,7 +2829,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('die Lichtfarbe liegt auf drei Zellen des Balkens und auf dem fließenden Punkt am Stamm', de, async ($, on) => {
     engine(on, [], {}, { look: { light: 'gold' } })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     const text = await screen(ui)
     const gold = [...text.matchAll(/"color":"#F2C14E"\},"children":\["([^"]*)"\]/g)].map(m => m[1]).join('')
@@ -3017,7 +2851,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('ohne Bewegung kein Lichtstreifen', { options: { language: 'de', animate: false, tips: false } }, async ($, on) => {
     engine(on, [], {}, { look: { light: 'gold' } })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     const text = await screen(ui)
     expect(text).not.toContain('#F2C14E')
@@ -3027,7 +2861,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('Mono behält die Statuszeichen', de, async ($, on) => {
     engine(on, [], {}, { look: { colors: 'mono' } })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     const text = await screen(ui)
     expect(text).toContain(PALETTES.mono.agent)
@@ -3038,7 +2872,7 @@ describe('Aussehen in der Leiste', () => {
   test('kann der Speicher nicht gelesen werden, gilt beim Speichern das aktuelle Aussehen', de, async ($, on) => {
     const refuse = { storeGet: false }
     const seen = engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'look:open' })
     await ui.redraw()
@@ -3053,7 +2887,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('der Trennpunkt bricht mit dem Aussehen-Knopf um', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect(await screen(ui)).toMatch(/"key":"look-group"/)
     await ui.unmount()
@@ -3061,7 +2895,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('Aussehen zurück per Befehl, ein unbekanntes Argument nennt die gültigen', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await command($, 'stil braille')
     await command($, 'aussehen zurück')
     expect(seen.storeSets.at(-1)).toEqual({ key: 'look', value: DEFAULT_LOOK })
@@ -3073,7 +2907,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('eine Wahl ändert im Speicher nur ihre Zeile', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     seen.stored.look = { style: 'braille', colors: 'original', light: 'standard' }
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'look:open' })
@@ -3086,7 +2920,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('Pixel zeichnet Rahmen aus Halbblöcken und kräftige Äste', de, async ($, on) => {
     engine(on, [], {}, { look: { style: 'pixel' } })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     const text = await screen(ui)
     expect(text).toMatch(/▗▄/)
@@ -3097,7 +2931,7 @@ describe('Aussehen in der Leiste', () => {
 
   test('HUD zeichnet nur Ecken', de, async ($, on) => {
     engine(on, [], {}, { look: { style: 'hud' } })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     const text = await screen(ui)
     expect(text).toMatch(/┌╴/)
@@ -3286,7 +3120,7 @@ describe('Modell der Hauptsitzung', () => {
 
   test('die Wahl für einen Unteragenten schickt kein /model', de, async ($, on) => {
     const seen = engine(on, [], { model: 'default' })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:new')
     await ui.press({ key: 'choose:new:sonnet' })
@@ -3411,10 +3245,9 @@ describe('Denkstufe der Hauptsitzung', () => {
 })
 
 describe('Nach /clear in einer neuen Sitzung', () => {
-  test('Berater, Limits und alle Wahlen bleiben, obwohl die neue Sitzung leer beginnt', de, async ($, on) => {
+  test('Limits und alle Wahlen bleiben, obwohl die neue Sitzung leer beginnt', de, async ($, on) => {
     const seen = engine(on, [], { clearResets: true })
-    seen.settings.advisorModel = 'opus'
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.session.measure({
       context: { window: 200000, tokens: 50000, percent: 25 },
       rateLimits: [{ kind: 'seven_day', percentUsed: 84, resetsAt: new Date(2026, 10, 2, 9, 0).toISOString() }],
@@ -3449,7 +3282,7 @@ describe('Schreiben an Unteragenten', () => {
   test('✎ am Kasten legt den Befehl in die Eingabe, ein Entwurf bleibt dahinter', de, async ($, on) => {
     const seen = engine(on)
     on('prompt.read', () => ({ value: { text: 'Bitte kürzer', cursor: 12 } }) as never)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'select:sub-1' })
     expect(await ui.find({ key: 'write:sub-1' })).toBeDefined()
@@ -3463,7 +3296,7 @@ describe('Schreiben an Unteragenten', () => {
   test('ein früheres Ziel in der Eingabe wird ersetzt, nicht doppelt vorangestellt', de, async ($, on) => {
     const seen = engine(on)
     on('prompt.read', () => ({ value: { text: '/agent-tree an sub-9 Hallo', cursor: 26 } }) as never)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'write:sub-1')
     for (let i = 0; i < 3; i++) await ui.redraw()
@@ -3473,7 +3306,7 @@ describe('Schreiben an Unteragenten', () => {
 
   test('auch ein fertiger Agent hat den Knopf', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.turn.complete({ answer: 'OK', durationMs: 900, isAborted: false, turnId: 't1', agentId: 'sub-1', reason: 'answer' })
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'select:sub-1' })
@@ -3483,7 +3316,7 @@ describe('Schreiben an Unteragenten', () => {
 
   test('/agent-tree an <Kennung> <Text> schickt die Nachricht an den laufenden Agenten', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const result = await run($, 'an sub-1 Bitte nur die Datei auth.ts lesen')
     expect(result.text).toMatch(/Nachricht an Explore · Code lesen geschickt/)
     expect(seen.sent.some(row => JSON.stringify(row.to).includes('sub-1') && row.text.includes('Bitte nur die Datei auth.ts lesen'))).toBe(true)
@@ -3491,21 +3324,21 @@ describe('Schreiben an Unteragenten', () => {
 
   test('unbekannte Kennung und fehlender Text werden genannt', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     expect((await run($, 'an zzz Hallo')).text).toMatch(/Kein Agent mit der Kennung zzz/)
     expect((await run($, 'an sub-1')).text).toMatch(/Text fehlt/)
   })
 
   test('lehnt Claude Code die Zustellung ab, sagt der Befehl das', de, async ($, on) => {
     engine(on, [], { send: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     expect((await run($, 'an sub-1 Hallo')).text).toMatch(/nicht zugestellt/)
   })
 
   test('auf Englisch mit to', { options: { language: 'en', intro: false, tips: false } }, async ($, on) => {
     const seen = engine(on)
     on('prompt.read', () => ({ value: { text: '', cursor: 0 } }) as never)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'write:sub-1')
     for (let i = 0; i < 3; i++) await ui.redraw()
@@ -3518,7 +3351,7 @@ describe('Schreiben an Unteragenten', () => {
 describe('Tasten und Übergabe nach /clear', () => {
   test('eine Denkstufe für einen laufenden Agenten steht als „→ Stufe“ am Kasten, bis eine Nachricht sie wirksam macht', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:sub-1')
     await ui.press({ key: 'effort:sub-1:high' })
@@ -3540,7 +3373,7 @@ describe('Tasten und Übergabe nach /clear', () => {
 
   test('startet nach /clear zuerst ein Agent, nimmt er die übernommene Wahl, und der nächste Zug löscht ihn nicht', de, async ($, on) => {
     const seen = engine(on, [], { clearResets: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:new')
     await ui.press({ key: 'choose:new:sonnet' })
@@ -3597,7 +3430,7 @@ describe('Zweites /clear, Intro, Aussehen und Eingaben', () => {
 
   test('nach /clear wirkt ein Druck in der Leiste sofort', de, async ($, on) => {
     const seen = engine(on, [], { clearResets: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await clearSession($, seen)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:main')
@@ -3607,7 +3440,7 @@ describe('Zweites /clear, Intro, Aussehen und Eingaben', () => {
 
   test('nach /clear bleibt das gespeicherte Aussehen sofort sichtbar und die Statuszeile leert sich', de, async ($, on) => {
     const seen = engine(on, [], { clearResets: true }, { look: { style: 'ascii', colors: 'retro', light: 'standard' } })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     expect(seen.status.at(-1)).toMatch(/Unteragenten \[1\/1\]/)
     await clearSession($, seen)
     expect(seen.status.at(-1) ?? '').not.toMatch(/Unteragenten/)
@@ -3691,7 +3524,7 @@ describe('Zweites /clear, Intro, Aussehen und Eingaben', () => {
 
   test('nach einer Notiz an die Hauptsitzung gilt ihre gewählte Stufe als gesendet', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:main')
     await ui.press({ key: 'effort:main:low' })
@@ -3711,7 +3544,7 @@ describe('Zweites /clear, Intro, Aussehen und Eingaben', () => {
       release = resolve
     })
     const seen = engine(on, [], { onSend: () => held })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'detail:sub-1')
     const sending = run($, 'an sub-1 Bitte kürzer')
@@ -3797,7 +3630,7 @@ describe('Wahlen und Stopps laufender Agenten über /clear', () => {
 
   test('ein Ereignis der endenden Sitzung verbraucht die Übergabe nicht', de, async ($, on) => {
     const seen = engine(on, [], { clearResets: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:main')
     await ui.press({ key: 'effort:main:low' })
@@ -3816,7 +3649,7 @@ describe('Wahlen und Stopps laufender Agenten über /clear', () => {
 
   test('nach /clear zeichnet eine offene Leiste ohne laufende Agenten neu', de, async ($, on) => {
     const seen = engine(on, [], { clearResets: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect(await screen(ui)).toMatch(/Code lesen/)
     await $.turn.complete({ turnId: 't1', agentId: 'sub-1', answer: 'ok', reason: 'answer', isAborted: false, durationMs: 5 } as never)
@@ -3916,7 +3749,7 @@ describe('Wahlen und Stopps laufender Agenten über /clear', () => {
 
   test('ein angeforderter Stopp bleibt über /agent-tree clear und /clear bestehen', de, async ($, on) => {
     const seen = engine(on, [], { clearResets: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'detail:sub-1')
     await ui.redraw()
@@ -3947,7 +3780,7 @@ describe('Wahlen und Stopps laufender Agenten über /clear', () => {
 
   test('nach /clear bleibt ein laufender Agent ansprechbar und meldet seine echten Werkzeugaufrufe beim Stopp', de, async ($, on) => {
     const seen = engine(on, [], { clearResets: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.tool.call({ tool: 'Read', input: { file_path: '/a.ts' }, agentId: 'sub-1' } as never)
     await $.tool.call({ tool: 'Read', input: { file_path: '/b.ts' }, agentId: 'sub-1' } as never)
     await clearSession($, seen)
@@ -3965,7 +3798,7 @@ describe('Wahlen und Stopps laufender Agenten über /clear', () => {
 
   test('eine Zeile an einen laufenden Agenten zählt auch nach /clear als Eingabe', de, async ($, on) => {
     const seen = engine(on, [], { clearResets: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await step($, { agentId: 'sub-1' })
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'pick:sub-1')
@@ -3992,7 +3825,7 @@ describe('Wahlen und Stopps laufender Agenten über /clear', () => {
 
   test('ein später Schritt der endenden Sitzung stellt die alte Statuszeile nicht wieder her', de, async ($, on) => {
     const seen = engine(on, [], { clearResets: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as never)
     expect(seen.status.at(-1)).toBe('')
     await $.session.measure({ context: { window: 200000, tokens: 4000, percent: 2 }, rateLimits: [], cost: { usd: 0.1 }, changed: ['context', 'cost'] } as never)
@@ -4001,7 +3834,7 @@ describe('Wahlen und Stopps laufender Agenten über /clear', () => {
 
   test('ohne Eingabefeld meldet der Schreib-Knopf das, auch wenn Claude Code das Füllen ablehnt', de, async ($, on) => {
     const seen = engine(on, [], { fillFails: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'write:sub-1')
     await ui.unmount()
@@ -4025,7 +3858,7 @@ describe('Wahlen und Stopps laufender Agenten über /clear', () => {
 
   test('ein Agent, der kurz nach /clear noch in der alten Sitzung endet, kommt nicht als laufend in die neue', de, async ($, on) => {
     const seen = engine(on, [], { clearResets: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as never)
     await $.turn.complete({ turnId: 't1', agentId: 'sub-1', answer: 'ok', reason: 'answer', isAborted: false, durationMs: 5 } as never)
     seen.sessionReplaced()
@@ -4184,7 +4017,7 @@ const has = (text: string, key: string) => text.includes(`"key":"${key}"`)
 describe('Aktionszeile', () => {
   test('ohne Auswahl: Hinweis und keine Hebel im Baum', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     const text = await screen(ui)
     expect(text).toContain('Kasten anklicken')
@@ -4194,7 +4027,7 @@ describe('Aktionszeile', () => {
 
   test('gewählter Agent: Knöpfe in Worten', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'select:sub-1' })
     const text = await screen(ui)
@@ -4206,7 +4039,7 @@ describe('Aktionszeile', () => {
 
   test('Rückmeldung nach der Modellwahl', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'select:sub-1' })
     await ui.press({ key: 'pick:sub-1' })
@@ -4219,7 +4052,7 @@ describe('Aktionszeile', () => {
 
   test('schmale Leiste: alle Knöpfe da', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(40))
     await ui.press({ key: 'select:sub-1' })
     const text = await screen(ui)
@@ -4229,7 +4062,7 @@ describe('Aktionszeile', () => {
 
   test('Zeilenmodus: Auswahl über die Zeile des Agenten', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(30))
     expect(has(await screen(ui), 'select:sub-1')).toBe(true)
     await ui.press({ key: 'select:sub-1' })
@@ -4240,7 +4073,7 @@ describe('Aktionszeile', () => {
 
   test('gewählter Agent nach /agent-tree clear entfernt: Hinweis statt Knöpfe', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.turn.complete({ answer: 'OK', durationMs: 900, isAborted: false, turnId: 't1', agentId: 'sub-1', reason: 'answer' })
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'select:sub-1' })
@@ -4280,7 +4113,7 @@ describe('Aktionszeile', () => {
 
   test('englisch: Hinweis und Knöpfe auf Englisch', en, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect(await screen(ui)).toContain('Click a box')
     await ui.press({ key: 'select:sub-1' })
@@ -4293,7 +4126,7 @@ describe('Aktionszeile', () => {
 
 describe('Detailkasten', () => {
   async function details($: Engine) {
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.tool.call({ tool: 'Edit', file_path: '/x/api.ts', agentId: 'sub-1' } as never)
     const ui = await $.ui.mount(pane(90))
     await steer(ui, 'detail:sub-1')
@@ -4323,7 +4156,7 @@ describe('Detailkasten', () => {
 describe('Auswahl über Runden', () => {
   test('ein gewählter Agent aus einer früheren Runde fällt auf den Hinweis zurück', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.turn.complete({ answer: 'OK', durationMs: 900, isAborted: false, turnId: 't1', agentId: 'sub-1', reason: 'answer' })
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'select:sub-1' })
@@ -4536,7 +4369,7 @@ describe('Tabs', () => {
 
   test('die Leiste zeigt sieben Tabs als Reiter, der Baum ist gewählt', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     for (const key of TAB_KEYS) expect(await ui.find({ key })).toBeDefined()
     const text = await screen(ui)
@@ -4548,7 +4381,7 @@ describe('Tabs', () => {
 
   test('ein anderer Tab nimmt den Baum weg, der Tab Baum holt ihn zurück', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:help' })
     await ui.redraw()
@@ -4569,7 +4402,7 @@ describe('Tabs', () => {
 
   test('bei schmaler Leiste wird aus den Reitern ein Streifen', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(44))
     for (const key of TAB_KEYS) expect(await ui.find({ key })).toBeDefined()
     expect(await screen(ui)).not.toContain('"key":"tab-tops"')
@@ -4578,7 +4411,7 @@ describe('Tabs', () => {
 
   test('auch bei niedriger Leiste bleiben die Reiter mit ihrem Rahmen', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90, 30))
     for (const key of TAB_KEYS) expect(await ui.find({ key })).toBeDefined()
     expect(await screen(ui)).toContain('"key":"tab-tops"')
@@ -4587,7 +4420,7 @@ describe('Tabs', () => {
 
   test('vor dem Titel steht kein Logo', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     const text = await screen(ui)
     expect(text).not.toContain('"key":"mark"')
@@ -4597,7 +4430,7 @@ describe('Tabs', () => {
 
   test('die Farblegende steht im Tab Hilfe und nicht mehr im Kopf', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect(await screen(ui)).not.toContain('"key":"legend"')
     await ui.press({ key: 'tab:help' })
@@ -4620,7 +4453,7 @@ describe('Tabs', () => {
 
   test('am Tab Berichte steht ein Punkt, bis die neue Antwort gesehen ist', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     expect(JSON.stringify(await ui.find({ key: 'tab:reports' }))).not.toContain('●')
     await $.turn.complete({ answer: 'Fertig.', durationMs: 900, isAborted: false, turnId: 't1', agentId: 'sub-1', reason: 'answer' })
@@ -4672,7 +4505,7 @@ describe('Tab Verlauf', () => {
     await agents($, 2)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:log' })
-    await ui.press({ key: 'logfilter:advisor' })
+    await ui.press({ key: 'logfilter:session' })
     await ui.redraw()
     const text = await screen(ui)
     expect(text).toMatch(/0 Einträge/)
@@ -4739,7 +4572,7 @@ describe('Tab Dateien', () => {
 describe('Der ganze Kasten ist die Klickfläche', () => {
   test('die Klickfläche eines Kastens umfasst alle seine Zeilen', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     const button = JSON.stringify(await ui.find({ key: 'select:sub-1' }))
     for (const word of ['Explore', 'Haiku', 'Code lesen', 'liest auth.ts', 'läuft']) expect(button).toContain(word)
@@ -4772,7 +4605,7 @@ describe('Der ganze Kasten ist die Klickfläche', () => {
 describe('Tab Verbrauch', () => {
   test('in der Tabelle steht die Aufgabe vor dem Agententyp, damit sie in schmalen Leisten lesbar bleibt', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(69))
     await ui.press({ key: 'tab:usage' })
     await ui.redraw()
@@ -4782,7 +4615,7 @@ describe('Tab Verbrauch', () => {
 
   test('zeigt die Limits, den Kontext der Hauptsitzung und je Agent Modell, Kontext und Werkzeuge', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const rateLimits = [
       { kind: 'five_hour', percentUsed: 13 },
       { kind: 'seven_day', percentUsed: 84 },
@@ -4799,7 +4632,7 @@ describe('Tab Verbrauch', () => {
 
   test('zeigt je Agent die Denkstufe und darunter die Auswertung mit echtem Verbrauch, Hauptsitzung und Limits', de, async ($, on) => {
     engine(on, [{ id: 'sub-1', description: 'Code lesen', type: 'Explore', status: 'running', usage: [{ ...usage, model: 'claude-haiku-4-5-20251001' }], cost: { usd: 0.25 } }] as never)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.turn.complete({ turnId: 't1', answer: 'fertig' } as never)
     const rateLimits = [{ kind: 'seven_day', percentUsed: 40 }]
     await $.session.measure({ context: { window: 200000, tokens: 50000, percent: 25 }, rateLimits, cost: { usd: 1.5 }, changed: ['context', 'rateLimits'] } as never)
@@ -4862,7 +4695,7 @@ describe('Tab Fenster', () => {
     mock.clock(on, { now })
     t.stored['peer:other'] = otherPeer(now)
     t.stored['peer:alt'] = { ...otherPeer(now - 2 * 60 * 60_000), id: 'alt' }
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.tool.call({ tool: 'Edit', file_path: '/x/auth.ts', old_string: 'a', new_string: 'b' } as never)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:terminals' })
@@ -5052,7 +4885,7 @@ describe('Lokales Modell', () => {
 describe('Tab Hilfe', () => {
   test('zeigt Tasten, Zeichen, Befehle und den Weg zur Anleitung', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:help' })
     await ui.redraw()
@@ -5064,7 +4897,7 @@ describe('Tab Hilfe', () => {
 
   test('auf Englisch führt der Weg zur englischen Anleitung', { options: { language: 'en', intro: false, tips: false } }, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:help' })
     await ui.redraw()
@@ -5075,7 +4908,7 @@ describe('Tab Hilfe', () => {
 
   test('eingebettet fehlt der Hinweis auf das Ziehen der Kante', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const docked = pane(90)
     const ui = await $.ui.mount({ ...docked, props: { ...docked.props, placement: 'inline' } } as never)
     await ui.press({ key: 'tab:help' })
@@ -5104,7 +4937,7 @@ describe('Tab Berichte', () => {
   test('zeigt Aufgabe und Antwort im Volltext, nicht nur den Auszug', de, async ($, on) => {
     engine(on)
     history(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:reports' })
     await ui.redraw()
@@ -5135,7 +4968,7 @@ describe('Tab Berichte', () => {
     engine(on)
     let answer = 'Zwischenstand'
     history(on, () => answer)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:reports' })
     await ui.redraw()
@@ -5157,7 +4990,7 @@ describe('Tab Berichte', () => {
         ],
       }) as never,
     )
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:reports' })
     await ui.redraw()
@@ -5172,7 +5005,7 @@ describe('Tab Berichte', () => {
     on('session.messages', () => {
       throw new Error('kein Zugriff')
     })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:reports' })
     await ui.redraw()
@@ -5224,7 +5057,7 @@ describe('Tab Berichte', () => {
   test('startet ein neuer Agent, bleibt der gezeigte Bericht im Volltext stehen', de, async ($, on) => {
     engine(on)
     history(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:reports' })
     await ui.redraw()
@@ -5249,10 +5082,13 @@ describe('Tab Berichte', () => {
     await ui.redraw()
     expect(await screen(ui)).toContain('Ein langer Absatz. (sub-1)')
     await $.agent.spawn({ prompt: 'F', description: 'Agent F', subagentType: 'general-purpose' } as never)
+    await ui.press({ key: 'report:sub-1' })
+    for (let i = 2; i <= 6; i++) await $.turn.complete({ answer: `${i} fertig`, durationMs: 900, isAborted: false, turnId: 't1', agentId: `sub-${i}`, reason: 'answer' })
+    await $.agent.spawn({ prompt: 'G', description: 'Agent G', subagentType: 'general-purpose' } as never)
     await ui.redraw()
     const text = await screen(ui)
     expect(text).not.toContain('(sub-1)')
-    expect(text).toContain('Ein langer Absatz. (sub-6)')
+    expect(text).toMatch(/Ein langer Absatz\. \(sub-[2-7]\)/)
     expect(text).not.toMatch(/lädt/)
     await ui.unmount()
   })
@@ -5270,7 +5106,7 @@ describe('Tab Berichte', () => {
       if (mine === 1) await hold
       return { value: [{ role: 'user', text: 'Auftrag', toolUses: [] }, { role: 'assistant', text: mine === 1 ? 'ALTER Zwischenstand' : 'NEUE Endantwort', toolUses: [] }] } as never
     })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:reports' })
     for (let i = 0; i < 40; i++) await Promise.resolve()
@@ -5298,7 +5134,7 @@ describe('Tab Berichte', () => {
         ],
       }) as never,
     )
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:reports' })
     await ui.redraw()
@@ -5340,7 +5176,7 @@ describe('Stopp beim Wecken und Senden an endende Agenten', () => {
 
   test('nach dem Stopp beim Wecken läuft der Agent auf eine neue Nachricht wieder', de, async ($, on) => {
     const seen = engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await detail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -5359,7 +5195,7 @@ describe('Stopp beim Wecken und Senden an endende Agenten', () => {
 
   test('der Stopp beim Wecken übersteht /agent-tree clear', de, async ($, on) => {
     const seen = engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await detail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -5374,7 +5210,7 @@ describe('Stopp beim Wecken und Senden an endende Agenten', () => {
 
   test('nach einem zugestellten Stopp läuft der Agent auf eine neue Nachricht wieder', de, async ($, on) => {
     const seen = engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await detail($)
     await sayCommand($, 'Nimm b.ts')
     await steer(ui, 'halt:sub-1')
@@ -5391,7 +5227,7 @@ describe('Stopp beim Wecken und Senden an endende Agenten', () => {
   test('abgebrochen während des Sendens: nicht zugestellt', de, async ($, on) => {
     const refuse: { onSend?: () => Promise<unknown> } = {}
     engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await detail($)
     refuse.onSend = () => $.turn.complete({ ...done1, answer: '', isAborted: true })
     await sayCommand($, 'Nimm b.ts')
@@ -5404,7 +5240,7 @@ describe('Stopp beim Wecken und Senden an endende Agenten', () => {
   test('gescheitert während des Sendens: Statuszeile', de, async ($, on) => {
     const refuse: { onSend?: () => Promise<unknown> } = {}
     const seen = engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     refuse.onSend = () => $.turn.complete({ ...done1, answer: '', reason: 'error' })
     await sayCommand($, 'Nimm b.ts')
     refuse.onSend = undefined
@@ -5414,7 +5250,7 @@ describe('Stopp beim Wecken und Senden an endende Agenten', () => {
   test('gescheitert während des Sendens: Antwort des Befehls', de, async ($, on) => {
     const refuse: { onSend?: () => Promise<unknown> } = {}
     engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     refuse.onSend = () => $.turn.complete({ ...done1, answer: '', reason: 'error' })
     const reply = await sayCommand($, 'Nimm b.ts')
     refuse.onSend = undefined
@@ -5423,7 +5259,7 @@ describe('Stopp beim Wecken und Senden an endende Agenten', () => {
 
   test('erkannter Code Mode steuert nach erneutem Start den Stopp', de, async ($, on) => {
     engine(on, [], { codeMode: false, stepTools: ['REPL'] })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await startSession($)
     const ui = await detail($)
     await steer(ui, 'halt:sub-1')
@@ -5435,7 +5271,7 @@ describe('Stopp beim Wecken und Senden an endende Agenten', () => {
 
   test('eine zugestellte Nachricht an einen gestoppten Agenten gilt als geschickt', de, async ($, on) => {
     engine(on, [], { codeMode: true })
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await detail($)
     await steer(ui, 'halt:sub-1')
     const stopped = await step($, { agentId: 'sub-1' })
@@ -5460,7 +5296,7 @@ describe('Gehaltener Stopp: Zeitfenster, Marken und Bereinigung', () => {
   test('Weckruf während des Sendens nach überholtem Stopp läuft', de, async ($, on) => {
     const refuse: { onSend?: () => Promise<unknown> } = {}
     const seen = engine(on, [], refuse)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await detail($)
     await steer(ui, 'halt:sub-1')
     await $.turn.complete(done1)
@@ -5474,7 +5310,7 @@ describe('Gehaltener Stopp: Zeitfenster, Marken und Bereinigung', () => {
 
   test('Nachricht zwischen Abgabe und Ende: Weckruf läuft', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await detail($)
     await steer(ui, 'halt:sub-1')
     await $.tool.call({ tool: 'SubagentHandback', message: 'OK', agentId: 'sub-1' } as never)
@@ -5488,7 +5324,7 @@ describe('Gehaltener Stopp: Zeitfenster, Marken und Bereinigung', () => {
 
   test('clear zwischen Abgabe und Ende: Weckruf wird gestoppt', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await detail($)
     await steer(ui, 'halt:sub-1')
     await $.tool.call({ tool: 'SubagentHandback', message: 'OK', agentId: 'sub-1' } as never)
@@ -5496,13 +5332,13 @@ describe('Gehaltener Stopp: Zeitfenster, Marken und Bereinigung', () => {
     await $.command.run({ command: 'agent-tree', args: 'clear', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } })
     await $.turn.complete(done1)
     const before = seen.stepModels.length
-    const woken = await step($, { agentId: 'sub-1' })
+    await step($, { agentId: 'sub-1' })
     expect(seen.stepModels.length - before).toBe(0)
   })
 
   test('Abgabe ohne Korrektur, Schritt vor dem Ende läuft', de, async ($, on) => {
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await detail($)
     await steer(ui, 'halt:sub-1')
     await $.tool.call({ tool: 'SubagentHandback', message: 'OK', agentId: 'sub-1' } as never)
@@ -5515,7 +5351,7 @@ describe('Gehaltener Stopp: Zeitfenster, Marken und Bereinigung', () => {
   test('abgelaufene Einträge anderer Agenten werden entfernt', de, async ($, on) => {
     const clock = mock.clock(on, { now: 1_000_000 })
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     await $.agent.spawn({ prompt: 'Zweiter.', description: 'Zweiter', subagentType: 'Explore' } as never)
     await step($, { agentId: 'sub-2' })
     const ui = await detail($)
@@ -5533,7 +5369,7 @@ describe('Gehaltener Stopp: Zeitfenster, Marken und Bereinigung', () => {
   test('nach Ablauf geweckt, normal beendet: ein weiterer Weckruf läuft', de, async ($, on) => {
     const clock = mock.clock(on, { now: 1_000_000 })
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await detail($)
     await steer(ui, 'halt:sub-1')
     await $.tool.call({ tool: 'SubagentHandback', message: 'OK', agentId: 'sub-1' } as never)
@@ -5555,7 +5391,7 @@ describe('Gehaltener Stopp: Zeitfenster, Marken und Bereinigung', () => {
   test('genau 60 s nach dem Ende wird der Weckruf noch gestoppt', de, async ($, on) => {
     const clock = mock.clock(on, { now: 1_000_000 })
     const seen = engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await detail($)
     await steer(ui, 'halt:sub-1')
     await $.turn.complete(done1)
@@ -5700,23 +5536,23 @@ describe('Verlauf 0.7.11: Untermenü, Aufklappen, Sprung', () => {
 
   test('ein Hinweis sagt, was der Klick auf eine Zeile tut, nur wenn eine klickbar ist', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:log' })
     await ui.redraw()
     expect(await screen(ui)).toContain('Zeile mit › anklicken: deine Frage oder den Bericht zeigen')
-    await ui.press({ key: 'logfilter:advisor' })
+    await ui.press({ key: 'logfilter:session' })
     await ui.redraw()
     expect(await screen(ui)).not.toContain('Zeile mit › anklicken')
     await ui.unmount()
   })
 
-  test('Einträge der Sitzung und des Beraters sind nicht klickbar', de, async ($, on) => {
+  test('Einträge der Sitzung sind nicht klickbar', de, async ($, on) => {
     engine(on)
-    await oneAgentWithAdvisor($)
+    await oneAgent($)
     const ui = await $.ui.mount(pane(90))
     await ui.press({ key: 'tab:log' })
-    await ui.press({ key: 'logfilter:advisor' })
+    await ui.press({ key: 'logfilter:session' })
     await ui.redraw()
     const text = await screen(ui)
     expect(text).not.toMatch(/"key":"logjump:/)
@@ -5830,13 +5666,13 @@ describe('Tipps 0.7.12', () => {
     const seen = engine(on, [], {}, { tip: 1 })
     await startSession($)
     const ui = await $.ui.mount(pane(90))
-    expect(await helpText(ui)).toBe('Tipp: Kasten anklicken: stoppen, schreiben, Modell, Denkstufe')
+    expect(await helpText(ui)).toBe('Tipp: ctrl+x tab, dann Tab und Enter: alles geht ohne Maus')
     expect(seen.storeSets).toContainEqual({ key: 'tip', value: 2 })
     await ui.unmount()
   })
 
   test('nach dem letzten Tipp beginnt die Reihe von vorn', tips, async ($, on) => {
-    engine(on, [], {}, { tip: 6 })
+    engine(on, [], {}, { tip: 8 })
     await startSession($)
     const ui = await $.ui.mount(pane(90))
     expect(await helpText(ui)).toBe('Tipp: Im Verlauf › anklicken: deine Frage oder der Bericht')
@@ -5883,3 +5719,289 @@ describe('Länge der Tipps', () => {
     for (const lang of ['de', 'en']) for (const tip of wordsFor(lang).tips) expect([...tip].length).toBeLessThanOrEqual(64)
   })
 })
+
+describe('Neu in 0.8.0', () => {
+  const cached = (left: number, more: Record<string, unknown> = {}) =>
+    ({ context: { window: 200000, tokens: 50000, percent: 25 }, rateLimits: [], promptCache: { ttl: '1h', isWarm: left > 0, expiresAt: Date.now() + left, recacheTokens: 412_000, ...more }, changed: ['context', 'promptCache'] }) as never
+
+  test('der Prompt-Cache steht im Baum und bei den Kosten', de, async ($, on) => {
+    engine(on)
+    await oneAgent($)
+    await $.session.measure(cached(38 * 60_000))
+    const ui = await $.ui.mount(pane(110))
+    expect(await screen(ui)).toMatch(/warm, noch 3[78] min/)
+    expect(await screen(ui)).toMatch(/hält 412k/)
+    await ui.press({ key: 'tab:usage' })
+    await ui.redraw()
+    expect(await screen(ui)).toMatch(/warm, noch 3[78] min/)
+    await ui.unmount()
+  })
+
+  test('ein abgelaufener Cache nennt Größe und Ursache', de, async ($, on) => {
+    engine(on)
+    await oneAgent($)
+    await $.session.measure(cached(-1000, { lastMissCauses: ['tools_changed'] }))
+    const ui = await $.ui.mount(pane(110))
+    expect(await screen(ui)).toMatch(/abgelaufen/)
+    expect(await screen(ui)).toMatch(/liest 412k neu/)
+    expect(await screen(ui)).toMatch(/neu wegen Tools/)
+    await ui.unmount()
+  })
+
+  test('ein wartendes Terminal wird markiert, nach oben sortiert und einmal gemeldet', de, async ($, on) => {
+    const now = Date.now()
+    const other = (id: string, more: Record<string, unknown> = {}) => ({ id, folder: `ordner-${id}`, rootKey: id, running: 0, at: now, changed: [], notes: [], ...more })
+    const seen = engine(on, [], {}, { 'peer:a': other('a'), 'peer:b': other('b', { waits: 'permission' }) })
+    await oneAgent($)
+    const ui = await $.ui.mount(pane(110))
+    await settled(ui)
+    expect(JSON.stringify(await ui.find({ key: 'tab:terminals' }))).toMatch(/Fenster !/)
+    await ui.press({ key: 'tab:terminals' })
+    await settled(ui)
+    const text = await screen(ui)
+    expect(text).toMatch(/wartet auf deine Freigabe/)
+    expect(text.indexOf('ordner-b')).toBeLessThan(text.indexOf('ordner-a'))
+    expect(seen.toasts.filter(t => t.includes('ordner-b')).length).toBe(1)
+    await ui.unmount()
+  })
+
+  test('der eigene Wartestatus steht im gemeinsamen Speicher und geht wieder weg', de, async ($, on) => {
+    const seen = engine(on)
+    await oneAgent($)
+    const own = () => Object.entries(seen.stored).filter(([key]) => key.startsWith('peer:')).map(([, value]) => value as { waits?: string })
+    await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' } as never)
+    expect(own().map(p => p.waits)).toEqual(['permission'])
+    await $.session.state({ status: 'busy' } as never)
+    expect(own().map(p => p.waits)).toEqual([undefined])
+  })
+
+  test('nach einem Sitzungswechsel zieht der eigene Eintrag um, statt den alten Namen zu behalten', de, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000 })
+    const seen = engine(on)
+    await oneAgent($)
+    await clock.advance(1000)
+    const keys = () => Object.keys(seen.stored).filter(key => key.startsWith('peer:'))
+    const before = keys()
+    expect(before.length).toBe(1)
+    seen.sessionReplaced()
+    await clock.advance(31_000)
+    expect(keys().length).toBe(1)
+    expect(keys()).not.toEqual(before)
+  })
+
+  const filling = (on: On, more: Record<string, unknown> = {}) =>
+    on('session.usage', () => ({ value: { startedAt: Date.parse('2026-12-22T09:12:00Z'), context: { window: 200_000, breakdown: { isAutoCompactEnabled: true, autoCompactThreshold: 167_000, totalTokens: 41_000, ...more } }, rateLimits: [] } }) as never)
+  const fullContext = { context: { window: 200_000, tokens: 150_000, percent: 75 }, rateLimits: [], changed: ['context'] } as never
+  const rest = ($: Engine) => $.turn.complete({ answer: 'Fertig', turnId: 't1', reason: 'completed', durationMs: 5000, isAborted: false } as never)
+
+  test('kurz vor Auto-Compact steht der Abstand da, ein Klick verdichtet', de, async ($, on) => {
+    const seen = engine(on)
+    filling(on)
+    let compacted = 0
+    on('session.compact', () => {
+      compacted += 1
+      return { messages: [{ role: 'user', text: 'Zusammenfassung', toolUses: [] }], tokensBefore: 150_000, tokensAfter: 21_000 } as never
+    })
+    await oneAgent($)
+    await $.session.measure(fullContext)
+    const busy = await $.ui.mount(pane(110))
+    expect(await screen(busy)).toMatch(/Auto-Compact in 17/)
+    expect(await busy.find({ key: 'compact:now' })).toBeUndefined()
+    await busy.unmount()
+    await rest($)
+    const ui = await $.ui.mount(pane(110))
+    await ui.press({ key: 'compact:now' })
+    await settled(ui)
+    expect(compacted).toBe(1)
+    expect(await screen(ui)).toMatch(/Kontext 41.*21 %/)
+    expect(await screen(ui)).not.toMatch(/Auto-Compact in/)
+    expect(seen.toasts.some(t => /Verdichtet: 150.* → 41/.test(t))).toBe(true)
+    await ui.unmount()
+  })
+
+  test('lehnt Claude Code das Verdichten ab, steht der Grund da', de, async ($, on) => {
+    const seen = engine(on)
+    filling(on)
+    on('session.compact', () => ({ skip: 'zu kurz' }) as never)
+    await oneAgent($)
+    await $.session.measure(fullContext)
+    await rest($)
+    const ui = await $.ui.mount({ ...pane(90), surface: 'desktop' })
+    expect(await screen(ui)).toMatch(/Auto-Compact in 17/)
+    await ui.press({ key: 'compact:now' })
+    await settled(ui)
+    expect(seen.toasts.some(t => t.includes('Nicht verdichtet (zu kurz)'))).toBe(true)
+    await ui.unmount()
+  })
+
+  test('ohne Auto-Compact und unter der Schwelle bleibt die Zeile weg', de, async ($, on) => {
+    engine(on)
+    filling(on, { isAutoCompactEnabled: false, autoCompactThreshold: undefined })
+    await oneAgent($)
+    await $.session.measure(fullContext)
+    const ui = await $.ui.mount(pane(110))
+    expect(await screen(ui)).not.toMatch(/Auto-Compact/)
+    await ui.unmount()
+  })
+
+  test('auch in niedrigen und schmalen Leisten bleiben Abstand und Taste c sichtbar', de, async ($, on) => {
+    engine(on)
+    filling(on)
+    await oneAgent($)
+    await $.session.measure(fullContext)
+    await rest($)
+    for (const [columns, rows] of [[90, 30], [60, 50], [45, 50], [45, 30]] as const) {
+      const ui = await $.ui.mount(pane(columns, rows))
+      const lines = (await screen(ui)).split('\n')
+      expect(lines.filter(l => /Auto-Compact/.test(l) && /verdichten/.test(l)).length).toBe(1)
+      expect(await ui.find({ key: 'compact:now' })).toBeDefined()
+      await ui.unmount()
+    }
+  })
+
+  test('im Reiter Kosten passen Runde und Schwelle in jede Breite', de, async ($, on) => {
+    engine(on)
+    filling(on)
+    await oneAgent($)
+    await $.session.measure(fullContext)
+    await rest($)
+    for (const columns of [66, 110]) {
+      const ui = await $.ui.mount(pane(columns))
+      await ui.press({ key: 'tab:usage' })
+      await settled(ui)
+      const text = await screen(ui)
+      expect(text).toMatch(/Runde 1/)
+      expect(text).toMatch(/Auto-Compact ab 167/)
+      expect(/Runde 1 · (?:[^·]+· )?Auto-Compact ab/.test(text)).toBe(columns === 110)
+      await ui.unmount()
+    }
+  })
+
+  test('nach dem Verdichten hält der Prompt-Cache nur noch den neuen Kontext', de, async ($, on) => {
+    engine(on)
+    filling(on)
+    on('session.compact', () => ({ messages: [{ role: 'user', text: 'Zusammenfassung', toolUses: [] }], tokensBefore: 150_000, tokensAfter: 21_000 }) as never)
+    await oneAgent($)
+    await $.session.measure({ context: { window: 200_000, tokens: 150_000, percent: 75 }, rateLimits: [], promptCache: { ttl: '1h', isWarm: true, expiresAt: Date.now() + 3_000_000, recacheTokens: 150_000 }, changed: ['context', 'promptCache'] } as never)
+    await rest($)
+    const ui = await $.ui.mount(pane(110))
+    expect(await screen(ui)).toMatch(/hält 150/)
+    await ui.press({ key: 'compact:now' })
+    await settled(ui)
+    expect(await screen(ui)).toMatch(/hält 41/)
+    await ui.unmount()
+  })
+
+  test('nach /agent-tree clear bleiben Kontext und Abstand stehen', de, async ($, on) => {
+    engine(on)
+    filling(on)
+    await oneAgent($)
+    await $.session.measure(fullContext)
+    await rest($)
+    await $.command.run({ command: 'agent-tree', args: 'clear', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } })
+    const ui = await $.ui.mount(pane(110))
+    expect(await screen(ui)).toMatch(/Auto-Compact in 17/)
+    await ui.unmount()
+  })
+
+  test('wechselt das Kontextfenster, gilt sofort die neue Schwelle', de, async ($, on) => {
+    engine(on)
+    const facts = { autoCompactThreshold: 167_000 }
+    on('session.usage', () => ({ value: { startedAt: 1, context: { window: 200_000, breakdown: { isAutoCompactEnabled: true, totalTokens: 41_000, ...facts } }, rateLimits: [] } }) as never)
+    await oneAgent($)
+    await $.session.measure(fullContext)
+    await rest($)
+    facts.autoCompactThreshold = 967_000
+    await $.session.measure({ context: { window: 1_000_000, tokens: 150_000, percent: 15 }, rateLimits: [], changed: ['context'] } as never)
+    const ui = await $.ui.mount(pane(110))
+    expect(await screen(ui)).not.toMatch(/Auto-Compact in/)
+    await ui.unmount()
+  })
+
+  test('eine Startzeit von einem anderen Tag nennt den Tag', de, async ($, on) => {
+    const now = Date.now()
+    const other = (id: string, since: number) => ({ id, folder: 'gleich', rootKey: id, running: 0, at: now, changed: [], notes: [], since })
+    engine(on, [], {}, { 'peer:a': other('a', now), 'peer:b': other('b', now - 3 * 86_400_000) })
+    await oneAgent($)
+    const ui = await $.ui.mount(pane(100))
+    await settled(ui)
+    await ui.press({ key: 'tab:terminals' })
+    await settled(ui)
+    const text = await screen(ui)
+    expect(text).toMatch(/gleich \(seit \d\d:\d\d\)/)
+    expect(text).toMatch(/gleich \(seit \d{1,2}\. \S+, \d\d:\d\d\)/)
+    await ui.unmount()
+  })
+
+  test('gleichnamige Terminals nennen ihre Startzeit, lange Angaben stehen darunter', de, async ($, on) => {
+    const now = Date.now()
+    const other = (id: string, folder: string, more: Record<string, unknown> = {}) => ({ id, folder, rootKey: id, running: 0, at: now, changed: [], notes: [], branch: 'ein-ziemlich-langer-zweigname', dirty: 12, costUsd: 3.4, ...more })
+    engine(on, [], {}, { 'peer:a': other('a', 'gleich', { since: Date.parse('2026-12-22T09:12:00Z') }), 'peer:b': other('b', 'gleich', { since: Date.parse('2026-12-22T10:40:00Z') }), 'peer:c': other('c', 'einzeln', { since: now }) })
+    await oneAgent($)
+    const ui = await $.ui.mount(pane(60))
+    await settled(ui)
+    await ui.press({ key: 'tab:terminals' })
+    await settled(ui)
+    const text = await screen(ui)
+    expect((text.match(/gleich \(seit [^)]*\d\d:\d\d\)/g) ?? []).length).toBe(2)
+    expect(text).not.toMatch(/einzeln \(seit/)
+    expect(text).toContain('ein-ziemlich-langer-zweigname')
+    await ui.unmount()
+  })
+
+  test('24 Agenten stehen als Liste mit Übersicht, 64 passen in den Baum', { options: { language: 'de', intro: false, tips: false, maxAgents: 200 } }, async ($, on) => {
+    engine(on)
+    await agents($, 24)
+    const ui = await $.ui.mount(pane(118, 70))
+    const text = await screen(ui)
+    expect(text).toMatch(/24 Agenten/)
+    for (let i = 1; i <= 24; i++) expect(await ui.find({ key: `select:sub-${i}` })).toBeDefined()
+    await ui.unmount()
+    for (let i = 25; i <= 64; i++) await $.agent.spawn({ prompt: `P${i}`, description: `Agent ${i}`, subagentType: 'general-purpose' } as never)
+    const wide = await $.ui.mount(pane(118, 70))
+    expect((await screen(wide)).length).toBeLessThan(100_000)
+    expect(await wide.find({ key: 'select:sub-64' })).toBeDefined()
+    await wide.unmount()
+  })
+
+  test('die App nennt gestoppte Agenten und die Einzahl', de, async ($, on) => {
+    engine(on)
+    await oneAgent($)
+    const before = await $.ui.mount({ ...pane(90), surface: 'desktop' })
+    expect(await screen(before)).toMatch(/1 Agent(?!en)/)
+    await before.unmount()
+    await $.turn.complete({ answer: '', turnId: 't2', reason: 'aborted', agentId: 'sub-1', durationMs: 5000, isAborted: true } as never)
+    const ui = await $.ui.mount({ ...pane(90), surface: 'desktop' })
+    expect(await screen(ui)).toMatch(/1 gestoppt/)
+    expect(await screen(ui)).not.toMatch(/noch keine Unteragenten/)
+    await ui.unmount()
+  })
+
+  test('eine breite Listenzeile nennt den laufenden Schritt, eine schmale nicht', { options: { language: 'de', intro: false, tips: false } }, async ($, on) => {
+    engine(on)
+    await agents($, 12)
+    await $.tool.call({ tool: 'Read', file_path: '/x/auth.ts', agentId: 'sub-3' } as never)
+    const wide = await $.ui.mount(pane(110, 60))
+    expect(await screen(wide)).toMatch(/ · liest auth\.ts/)
+    await wide.unmount()
+    const slim = await $.ui.mount(pane(44, 60))
+    expect(await screen(slim)).not.toMatch(/liest auth\.ts/)
+    await slim.unmount()
+  })
+
+  test('Desktop, VS Code und Handy zeigen Lage und Cache', de, async ($, on) => {
+    engine(on)
+    await oneAgent($)
+    await $.session.measure(cached(38 * 60_000))
+    for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
+      const ui = await $.ui.mount({ ...pane(90), surface })
+      expect(await screen(ui)).toMatch(/Prompt-Cache/)
+      expect(await screen(ui)).toMatch(/Code lesen/)
+      await ui.unmount()
+    }
+  })
+})
+
+async function settled(ui: { redraw: () => Promise<unknown> }) {
+  for (let i = 0; i < 4; i++) await ui.redraw()
+}

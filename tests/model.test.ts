@@ -3,10 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import type { AgentTreeLogEntry } from '../types'
 import {
-  advisorBelowMain,
-  advisorInUse,
-  withAdvisorModel,
-  advisorToTurnOn,
+  compactDue,
   codeBlocksRan,
   codeModeOf,
   codeModeSeen,
@@ -34,6 +31,13 @@ import {
   counts,
   createTree,
   detailLoaded,
+  localLogged,
+  cacheCause,
+  cacheFrom,
+  cacheState,
+  lacksWindow,
+  windowsNoted,
+  withCache,
   detailOpened,
   effortBar,
   excerpt,
@@ -125,31 +129,21 @@ describe('Datenmodell', () => {
     expect(counts(s)).toEqual({ running: 0, done: 0, failed: 1, stopped: 1 })
   })
 
-  test('Berateraufrufe zählen je Ort und nur einmal je Kennung', () => {
-    let s = spawned(createTree(0), spawn('a1'), 1)
-    s = stepped(s, { model: 'claude-opus-5-5', advisorUses: [{ id: 'x1', startedAt: 10, endedAt: 4010 }] }, 5000)
-    s = stepped(s, { agentId: 'a1', model: 'claude-opus-5-5', advisorUses: [{ id: 'x2', startedAt: 20 }] }, 6000)
-    s = stepped(s, { model: 'claude-opus-5-5', advisorUses: [{ id: 'x1', startedAt: 10, endedAt: 4010 }] }, 7000)
-    expect(s.advisor.calls.map(c => [c.id, c.agentId ?? 'main', c.durationMs ?? -1])).toEqual([
-      ['x1', 'main', 4000],
-      ['x2', 'a1', -1],
-    ])
-  })
-
   test('kürzen behält laufende und wirft die ältesten fertigen', () => {
     let s = createTree(0)
     for (const id of ['a', 'b', 'c', 'd']) s = spawned(s, spawn(id), 1)
     for (const [i, id] of ['a', 'b', 'c'].entries()) s = completed(s, done(id), 10 + i)
-    s = trimmed(s, 2)
+    s = trimmed(s, 1)
     expect(s.agents.map(n => n.id)).toEqual(['c', 'd'])
+    expect(trimmed(spawned(s, spawn('e'), 20), 1).agents.map(n => n.id)).toEqual(['c', 'd', 'e'])
   })
 
   test('kürzen räumt die Korrekturen entfernter Agenten mit ab', () => {
     let s = createTree(0)
     for (const id of ['a', 'b', 'c']) s = spawned(s, spawn(id), 1)
     s = correctionSent(correctionSent(s, { agentId: 'a', text: 'A', via: 'append' }, 2), { agentId: 'c', text: 'C', via: 'append' }, 2)
-    s = completed(s, done('a'), 10)
-    s = trimmed(s, 2)
+    s = completed(completed(s, done('a'), 10), done('b'), 11)
+    s = trimmed(s, 1)
     expect(Object.keys(s.corrections ?? {})).toEqual(['c'])
   })
 
@@ -205,12 +199,12 @@ describe('Datenmodell', () => {
     ])
   })
 
-  test('das Protokoll steht in zeitlicher Reihenfolge, auch für späte Berater-Meldungen', () => {
+  test('das Protokoll steht in zeitlicher Reihenfolge, auch für späte Meldungen', () => {
     let s = turnStarted(createTree(0), { text: 'los' }, 100)
     s = spawned(s, spawn('a1'), 300)
-    s = stepped(s, { model: 'claude-opus-5-5', advisorUses: [{ id: 'x1', startedAt: 200, endedAt: 250 }] }, 400)
+    s = localLogged(s, { model: 'qwen', ok: 1, tokens: 5, ms: 50, ask: 'kurz' }, 200)
     expect(s.log.map(e => e.at)).toEqual([100, 200, 300])
-    expect(line(s.log[1])).toBe('gefragt aus Hauptsitzung')
+    expect(s.log[1]?.source).toBe('local')
   })
 
   test('übernimmt Agenten aus der Agentenliste, die vor dem Laden gestartet wurden', () => {
@@ -294,7 +288,7 @@ describe('Datenmodell', () => {
     let s = spawned(createTree(0), spawn('a1'), 1)
     s = spawned(s, spawn('a2'), 2)
     s = chosen(s, 'a1', 'sonnet', 3)
-    s = completed(s, done('a1'), 4)
+    s = completed(completed(s, done('a1'), 4), done('a2'), 5)
     s = trimmed(s, 1)
     expect(Object.keys(s.choices?.agents ?? {})).toEqual([])
   })
@@ -303,7 +297,7 @@ describe('Datenmodell', () => {
     let s = spawned(createTree(0), spawn('a1'), 1)
     s = spawned(s, spawn('a2'), 2)
     s = effortChosen(s, 'a1', 'low', 3)
-    s = completed(s, done('a1'), 4)
+    s = completed(completed(s, done('a1'), 4), done('a2'), 5)
     s = trimmed(s, 1)
     expect(Object.keys(s.choices?.efforts ?? {})).toEqual([])
   })
@@ -343,7 +337,7 @@ describe('Datenmodell', () => {
   })
 
   test('die Zeile mit den Limits kostet das Protokoll eine Zeile', () => {
-    const wide = { wide: true, tight: false, asRows: false, perRow: 3, advisorRows: 15, earlier: false, height: 40, total: 3 }
+    const wide = { wide: true, tight: false, asRows: false, perRow: 3, sideRows: 15, earlier: false, height: 40, total: 3 }
     expect(planRows({ ...wide, limitRows: 1 }).logRows).toBe(planRows(wide).logRows - 1)
   })
 
@@ -388,9 +382,6 @@ describe('Datenmodell', () => {
       close: () => void calls.push('close'),
       detail: (agentId: string) => void calls.push(`detail ${agentId}`),
       stop: (agentId: string) => void calls.push(`stop ${agentId}`),
-      advisor: () => undefined,
-      advisorMenu: () => undefined,
-      advisorPick: () => undefined,
       part: () => undefined,
       fast: () => undefined,
       look: () => undefined,
@@ -400,6 +391,7 @@ describe('Datenmodell', () => {
       logFilter: () => undefined,
       logOpen: () => undefined,
       report: () => undefined,
+      compact: () => undefined,
       starOff: () => undefined, noteTake: () => undefined, noteDrop: () => undefined, local: () => undefined, localPick: () => undefined,
       deselect: () => void calls.push('deselect'),
       write: () => undefined,
@@ -423,17 +415,19 @@ describe('Datenmodell', () => {
   })
 
   test('Zeilenplan: Kästen, Zeilen und Protokoll teilen sich die Höhe', () => {
-    const wide = { wide: true, tight: false, asRows: false, perRow: 3, advisorRows: 15, earlier: false }
-    expect(planRows({ ...wide, height: 41, total: 6 })).toEqual({ shown: 3, logRows: 3 })
+    const wide = { wide: true, tight: false, asRows: false, perRow: 3, sideRows: 15, earlier: false }
+    expect(planRows({ ...wide, height: 41, total: 3 })).toEqual({ shown: 3, logRows: 4 })
+    expect(planRows({ ...wide, height: 41, total: 6 })).toEqual({ shown: 6, perLine: 1, logRows: 6 })
     expect(planRows({ ...wide, height: 60, total: 6 })).toEqual({ shown: 6, logRows: 6 })
-    expect(planRows({ ...wide, height: undefined, total: 12 })).toEqual({ shown: 9, logRows: 6 })
-    const tight = { wide: false, tight: true, asRows: true, perRow: 3, advisorRows: 4, earlier: false }
-    expect(planRows({ ...tight, height: 33, total: 6 })).toEqual({ shown: 2, logRows: 2 })
+    expect(planRows({ ...wide, height: undefined, total: 12 })).toEqual({ shown: 12, perLine: 1, logRows: 6 })
+    const tight = { wide: false, tight: true, asRows: true, perRow: 3, sideRows: 4, earlier: false }
+    expect(planRows({ ...tight, height: 33, total: 6 })).toEqual({ shown: 6, perLine: 1, logRows: 0 })
+    expect(planRows({ ...tight, height: 40, total: 40 }).shown).toBeGreaterThan(7)
     expect(planRows({ ...tight, height: 30, total: 0 })).toEqual({ shown: 0, logRows: 6 })
   })
 
   test('eine umbrochene Zeile „an Unteragenten“ kostet das Protokoll eine Zeile', () => {
-    const wide = { wide: true, tight: false, asRows: false, perRow: 3, advisorRows: 15, earlier: false, height: 40, total: 3 }
+    const wide = { wide: true, tight: false, asRows: false, perRow: 3, sideRows: 15, earlier: false, height: 40, total: 3 }
     const one = planRows(wide)
     const two = planRows({ ...wide, labelRows: 2 })
     expect([two.shown, two.logRows]).toEqual([one.shown, one.logRows - 1])
@@ -442,11 +436,11 @@ describe('Datenmodell', () => {
   test('der Fast-Mode-Knopf zählt beim Umbruch der Zeile „an Unteragenten“ mit', () => {
     const ui = { Box: 'Box', Text: 'Text', Button: 'Button' } as never
     const noop = () => {}
-    const actions = { select: noop, pick: noop, choose: noop, effort: noop, close: noop, detail: noop, stop: noop, advisor: noop, advisorMenu: noop, advisorPick: noop, part: noop, fast: noop, starOff: noop, noteTake: noop, noteDrop: noop, local: noop, localPick: noop, look: noop, restyle: noop, restyleDefault: noop, deselect: noop, write: noop, tab: noop, logFilter: noop, logOpen: noop, report: noop }
+    const actions = { select: noop, pick: noop, choose: noop, effort: noop, close: noop, detail: noop, stop: noop, part: noop, fast: noop, starOff: noop, noteTake: noop, noteDrop: noop, local: noop, localPick: noop, compact: noop, look: noop, restyle: noop, restyleDefault: noop, deselect: noop, write: noop, tab: noop, logFilter: noop, logOpen: noop, report: noop }
     let s = createTree(0)
     for (let i = 0; i < 8; i++) s = turnStarted(s, { text: `Runde ${i}` }, 1000 + i)
     const logRows = (t: typeof s, height: number) => (JSON.stringify(drawTree(ui, t, 77, height, { frame: 0, animate: false, now: 5000, actions })).match(/"key":"log:\d+:/g) ?? []).length
-    expect([logRows(s, 26), logRows(withFast(s, false), 26)]).toEqual([3, 2])
+    expect([logRows(s, 22), logRows(withFast(s, false), 22)]).toEqual([3, 2])
   })
 
   test('die Auswahlzeile zählt ihre Umbrüche', () => {
@@ -757,9 +751,33 @@ describe('Korrekturen', () => {
 describe('Stopp am Kasten', () => {
   test('pressKey kennt halt', () => {
     const stopped: string[] = []
-    const actions = { select: () => {}, pick: () => {}, choose: () => {}, effort: () => {}, close: () => {}, detail: () => {}, stop: (id: string) => void stopped.push(id), advisor: () => {}, advisorMenu: () => {}, advisorPick: () => {}, part: () => {}, fast: () => {}, starOff: () => {}, noteTake: () => {}, noteDrop: () => {}, local: () => {}, localPick: () => {}, look: () => {}, restyle: () => {}, restyleDefault: () => {}, deselect: () => {}, write: () => {}, tab: () => {}, logFilter: () => {}, logOpen: () => {}, report: () => {} }
+    const actions = { select: () => {}, pick: () => {}, choose: () => {}, effort: () => {}, close: () => {}, detail: () => {}, stop: (id: string) => void stopped.push(id), part: () => {}, fast: () => {}, starOff: () => {}, noteTake: () => {}, noteDrop: () => {}, local: () => {}, localPick: () => {}, compact: () => {}, look: () => {}, restyle: () => {}, restyleDefault: () => {}, deselect: () => {}, write: () => {}, tab: () => {}, logFilter: () => {}, logOpen: () => {}, report: () => {} }
     expect(pressKey(actions, 'halt:sub-1')).toBe(true)
     expect(stopped).toEqual(['sub-1'])
+  })
+})
+
+describe('Auto-Compact', () => {
+  const tree = (main: Record<string, unknown>) => ({ ...createTree(0), main: { ...createTree(0).main, active: false, ...main } }) as never
+  const cache = (left: number) => ({ ttl: '1h', expiresAt: 1_000_000 + left })
+
+  test('meldet sich erst kurz vor der Schwelle', () => {
+    expect(compactDue(tree({ compactAt: 160_000, contextTokens: 120_000 }), 1_000_000)).toBeUndefined()
+    expect(compactDue(tree({ compactAt: 160_000, contextTokens: 128_000 }), 1_000_000)).toMatchObject({ reason: 'near', left: 32_000 })
+    expect(compactDue(tree({ compactAt: 160_000, contextTokens: 170_000 }), 1_000_000)).toMatchObject({ reason: 'near', left: 0 })
+  })
+
+  test('ist Auto-Compact aus, meldet es sich nie', () => {
+    expect(compactDue(tree({ contextTokens: 999_000, cache: cache(60_000) }), 1_000_000)).toBeUndefined()
+  })
+
+  test('nennt den ablaufenden Cache nur bei großem Kontext und in der Pause', () => {
+    const big = { compactAt: 967_000, contextTokens: 412_000 }
+    expect(compactDue(tree({ ...big, cache: cache(5 * 60_000) }), 1_000_000)).toMatchObject({ reason: 'cooling', minutes: 5, tokens: 412_000 })
+    expect(compactDue(tree({ ...big, active: true, cache: cache(5 * 60_000) }), 1_000_000)).toBeUndefined()
+    expect(compactDue(tree({ ...big, cache: cache(50 * 60_000) }), 1_000_000)).toBeUndefined()
+    expect(compactDue(tree({ ...big, cache: cache(-1) }), 1_000_000)).toBeUndefined()
+    expect(compactDue(tree({ ...big, contextTokens: 60_000, cache: cache(5 * 60_000) }), 1_000_000)).toBeUndefined()
   })
 })
 
@@ -780,7 +798,7 @@ describe('Aussehen', () => {
   })
 
   test('Original entspricht den ursprünglichen Farben', () => {
-    expect(PALETTES.original).toEqual({ main: '#E6845D', agent: '#7CAAE8', advisor: '#B1A7E6', done: '#7BE396', dim: '#8E8E9A', failed: 'error', warn: 'warning' })
+    expect(PALETTES.original).toEqual({ main: '#E6845D', agent: '#7CAAE8', cache: '#B1A7E6', done: '#7BE396', dim: '#8E8E9A', failed: 'error', warn: 'warning' })
   })
 
   test('lookFrom übernimmt gültige Felder und füllt den Rest mit Standard', () => {
@@ -813,6 +831,9 @@ describe('Aussehen', () => {
     expect(frameEdges(STYLES.hud, 8)).toEqual({ top: '┌╴    ╶┐', bottom: '└╴    ╶┘' })
     expect(frameEdges(STYLES.hud, 3)).toEqual({ top: '┌ ┐', bottom: '└ ┘' })
     expect(frameEdges(STYLES.braille, 1)).toEqual({ top: '⡏', bottom: '⣇' })
+    expect(frameEdges(STYLES.round, 6)).toEqual({ top: '╭────╮', bottom: '╰────╯' })
+    expect(frameEdges(STYLES.double, 6)).toEqual({ top: '╔════╗', bottom: '╚════╝' })
+    expect(frameEdges(STYLES.shadow, 6)).toEqual({ top: '┌────╖', bottom: '╘════╝' })
   })
 
   test('isLookChoice kennt nur Zeilen und Möglichkeiten der Auswahl', () => {
@@ -822,6 +843,7 @@ describe('Aussehen', () => {
   test('lookChoice versteht Befehle auf Deutsch und Englisch', () => {
     expect(lookChoice('stil', 'braille')).toEqual({ row: 'style', id: 'braille' })
     expect(lookChoice('style', 'linie')).toEqual({ row: 'style', id: 'line' })
+    expect([lookChoice('stil', 'rund'), lookChoice('stil', 'doppelt'), lookChoice('style', 'shadow')]).toEqual([{ row: 'style', id: 'round' }, { row: 'style', id: 'double' }, { row: 'style', id: 'shadow' }])
     expect(lookChoice('farben', 'hell')).toEqual({ row: 'colors', id: 'light' })
     expect(lookChoice('colors', 'light')).toEqual({ row: 'colors', id: 'light' })
     expect(lookChoice('licht', 'weiss')).toEqual({ row: 'light', id: 'white' })
@@ -870,14 +892,14 @@ describe('Aussehen', () => {
   })
 
   test('die Auswahl zählt die Licht-Vorschau mit', () => {
-    expect([lookLines(60, 'de'), lookLines(90, 'de')]).toEqual([8, 7])
+    expect([lookLines(60, 'de'), lookLines(90, 'de')]).toEqual([9, 7])
   })
 
   test('ohne Input zeichnet der Detailkasten kein Textfeld und stürzt nicht ab', () => {
     const ui = { Box: 'Box', Text: 'Text', Button: 'Button' } as never
     const s = detailOpened(spawned(createTree(0), spawn('sub-1'), 1), 'sub-1')
     const noop = () => {}
-    const actions = { select: noop, pick: noop, choose: noop, effort: noop, close: noop, detail: noop, stop: noop, advisor: noop, advisorMenu: noop, advisorPick: noop, part: noop, fast: noop, starOff: noop, noteTake: noop, noteDrop: noop, local: noop, localPick: noop, look: noop, restyle: noop, restyleDefault: noop, deselect: noop, write: noop, tab: noop, logFilter: noop, logOpen: noop, report: noop }
+    const actions = { select: noop, pick: noop, choose: noop, effort: noop, close: noop, detail: noop, stop: noop, part: noop, fast: noop, starOff: noop, noteTake: noop, noteDrop: noop, local: noop, localPick: noop, compact: noop, look: noop, restyle: noop, restyleDefault: noop, deselect: noop, write: noop, tab: noop, logFilter: noop, logOpen: noop, report: noop }
     const text = JSON.stringify(drawTree(ui, s, 90, 60, { frame: 0, animate: false, now: 5000, actions }))
     expect(text).not.toMatch(/say:sub-1/)
   })
@@ -1173,7 +1195,7 @@ describe('Auswahl', () => {
 
   test('ein gekürzter Agent fällt aus der Auswahl', () => {
     let s = spawned(spawned(createTree(0), spawn('a1'), 1), spawn('a2'), 2)
-    s = completed(s, done('a1'), 3)
+    s = completed(completed(s, done('a1'), 3), done('a2'), 4)
     s = trimmed(selectedSet(s, 'a1'), 1)
     expect(s.selected).toBeUndefined()
     expect(selectionOf(s)).toBeUndefined()
@@ -1302,15 +1324,15 @@ describe('Statuszeile im Kasten', () => {
 })
 
 describe('Zeilenplan bei wenig Höhe', () => {
-  const narrow = { wide: false, tight: false, asRows: false, perRow: 3, advisorRows: 4, earlier: false, total: 3, actionRows: 5, helpRows: 1, limitRows: 1 }
+  const narrow = { wide: false, tight: false, asRows: false, perRow: 3, sideRows: 4, earlier: false, total: 3, actionRows: 5, helpRows: 1, limitRows: 1 }
 
   test('passt nichts, bleibt die erste Reihe ganz und das Protokoll weicht', () => {
     expect(planRows({ ...narrow, height: 47 })).toEqual({ shown: 3, logRows: 0 })
   })
 
-  test('ein geöffneter Lokal-Kasten bleibt mit dem Berater stehen, auch wenn es eng wird', () => {
-    expect(planRows({ ...narrow, height: 40, advisorRows: 12 }).advisor).toBe(false)
-    expect(planRows({ ...narrow, height: 40, advisorRows: 12, advisorHeld: true })).toEqual({ shown: 3, logRows: 0 })
+  test('ein geöffneter Lokal-Kasten bleibt mit dem Cache stehen, auch wenn es eng wird', () => {
+    expect(planRows({ ...narrow, height: 40, sideRows: 12 }).side).toBe(false)
+    expect(planRows({ ...narrow, height: 40, sideRows: 12, sideHeld: true })).toEqual({ shown: 3, logRows: 0 })
   })
 
   test('Details stehen anstelle des Protokolls', () => {
@@ -1321,8 +1343,8 @@ describe('Zeilenplan bei wenig Höhe', () => {
     expect(planRows({ ...narrow, height: 49, detailRows: 7 })).toEqual({ shown: 3, logRows: 0 })
   })
 
-  test('reicht es dann noch nicht, weicht der Beraterkasten', () => {
-    expect(planRows({ ...narrow, height: 50, detailRows: 11 })).toEqual({ shown: 3, logRows: 0, advisor: false })
+  test('reicht es dann noch nicht, weicht der Seitenkasten', () => {
+    expect(planRows({ ...narrow, height: 50, detailRows: 11 })).toEqual({ shown: 3, logRows: 0, side: false })
   })
 })
 
@@ -1337,7 +1359,7 @@ describe('Aktionszeile schließen', () => {
   test('pressKey kennt das Schließen der Aktionszeile', () => {
     const calls: string[] = []
     const noop = () => {}
-    const actions = { select: noop, pick: noop, choose: noop, effort: noop, close: noop, detail: noop, stop: noop, advisor: noop, advisorMenu: noop, advisorPick: noop, part: noop, fast: noop, starOff: noop, noteTake: noop, noteDrop: noop, local: noop, localPick: noop, look: noop, restyle: noop, restyleDefault: noop, write: noop, tab: noop, logFilter: noop, logOpen: noop, report: noop, deselect: () => void calls.push('deselect') }
+    const actions = { select: noop, pick: noop, choose: noop, effort: noop, close: noop, detail: noop, stop: noop, part: noop, fast: noop, starOff: noop, noteTake: noop, noteDrop: noop, local: noop, localPick: noop, compact: noop, look: noop, restyle: noop, restyleDefault: noop, write: noop, tab: noop, logFilter: noop, logOpen: noop, report: noop, deselect: () => void calls.push('deselect') }
     expect(pressKey(actions, 'actions:close')).toBe(true)
     expect(calls).toEqual(['deselect'])
   })
@@ -1428,37 +1450,67 @@ describe('Modell der Hauptsitzung', () => {
   })
 })
 
-describe('advisor against the main model', () => {
-  test('a chosen advisor that is not in use yet stays marked as pending', () => {
-    expect(advisorInUse('opus', undefined)).toEqual({ model: 'opus', pending: undefined })
-    expect(advisorInUse('claude-opus-5-5', 'opus')).toEqual({ model: 'claude-opus-5-5', pending: undefined })
-    expect(advisorInUse('opus', 'sonnet')).toEqual({ model: 'opus', pending: 'sonnet' })
-    expect(advisorInUse(undefined, 'sonnet')).toEqual({ model: undefined, pending: undefined })
+describe('Prompt-Cache', () => {
+  test('nur bekannte Laufzeiten zählen, Kaputtes fällt weg', () => {
+    expect(cacheFrom(undefined)).toBeUndefined()
+    expect(cacheFrom({ ttl: '2h', expiresAt: 5 })).toBeUndefined()
+    expect(cacheFrom({ ttl: '1h', expiresAt: 'x', recacheTokens: 0, lastMissCauses: [1, 'tools_changed'] })).toEqual({ ttl: '1h', causes: ['tools_changed'] })
   })
 
-  test('the pending advisor is kept beside the one in use and dropped again', () => {
-    const waiting = withAdvisorModel(createTree(0), 'opus', 'sonnet')
-    expect(waiting.advisor.model).toBe('opus')
-    expect(waiting.advisor.pending).toBe('sonnet')
-    const settled = withAdvisorModel(waiting, 'sonnet')
-    expect(settled.advisor.model).toBe('sonnet')
-    expect('pending' in settled.advisor).toBe(false)
+  test('warm, bald abgelaufen, abgelaufen und unbekannt', () => {
+    const hour = { ttl: '1h' as const, expiresAt: 3_600_000 }
+    expect(cacheState(hour, 0)).toEqual({ kind: 'warm', leftMs: 3_600_000, percent: 100 })
+    expect(cacheState(hour, 2_880_000).kind).toBe('soon')
+    expect(cacheState(hour, 2_879_000).kind).toBe('warm')
+    expect(cacheState(hour, 3_600_000)).toEqual({ kind: 'cold', leftMs: 0, percent: 0 })
+    expect(cacheState({ ttl: '5m', expiresAt: 150_000 }, 0).percent).toBe(50)
+    expect(cacheState({ ttl: '1h' }, 0).kind).toBe('none')
   })
 
-  test('a weaker advisor only serves subagents', () => {
-    expect(advisorBelowMain('opus', 'claude-fable-5-2')).toBe(true)
-    expect(advisorBelowMain('sonnet', 'claude-opus-5-5[1m]')).toBe(true)
-    expect(advisorBelowMain('opus', 'claude-opus-5-5')).toBe(false)
-    expect(advisorBelowMain('fable', 'claude-opus-5-5')).toBe(false)
-    expect(advisorBelowMain('opus', 'claude-haiku-5-5')).toBe(false)
-    expect(advisorBelowMain('opus', undefined)).toBe(false)
-    expect(advisorBelowMain(undefined, 'claude-fable-5-2')).toBe(false)
-    expect(advisorBelowMain('opus', 'custom-model')).toBe(false)
+  test('die erste bekannte Ursache wird genannt', () => {
+    expect(cacheCause({ ttl: '1h', causes: ['etwas_neues', 'model_changed'] })).toBe('model')
+    expect(cacheCause({ ttl: '1h', causes: ['etwas_neues'] })).toBeUndefined()
   })
 
-  test('turning on picks an advisor that reaches the main model', () => {
-    expect(advisorToTurnOn('opus', 'claude-fable-5-2', ['sonnet', 'opus', 'fable'])).toBe('fable')
-    expect(advisorToTurnOn('opus', 'claude-opus-5-5', ['sonnet', 'opus', 'fable'])).toBe('opus')
-    expect(advisorToTurnOn('opus', 'claude-fable-5-2', ['sonnet', 'opus'])).toBe('opus')
+  test('ohne neue Angabe verschwindet der alte Stand', () => {
+    const s = withCache(createTree(0), { ttl: '1h', expiresAt: 9 })
+    expect(s.main.cache?.expiresAt).toBe(9)
+    expect('cache' in withCache(s, undefined).main).toBe(false)
+  })
+})
+
+describe('Kontextfenster je Agent', () => {
+  const running = () => stepped(spawned(createTree(0), spawn('a1'), 1), { agentId: 'a1', model: 'claude-haiku-5-5', contextTokens: 50_000 }, 2)
+
+  test('das gemeldete Fenster ergibt den Prozentwert', () => {
+    const s = running()
+    expect(lacksWindow(s, 'a1')).toBe(true)
+    const known = windowsNoted(s, [{ id: 'a1', contextWindowSize: 200_000 }, { id: 'fremd', contextWindowSize: 1 }])
+    const node = known.agents[0]!
+    expect(contextPercent(node.contextTokens, windowOf(known, node))).toBe(25)
+    expect(lacksWindow(known, 'a1')).toBe(false)
+  })
+
+  test('ein Fenster einer anderen Modellfamilie gilt nicht, ein Modellwechsel verwirft es', () => {
+    const s = running()
+    expect(windowsNoted(s, [{ id: 'a1', model: 'claude-opus-5-5', contextWindowSize: 1_000_000 }])).toBe(s)
+    const known = windowsNoted(s, [{ id: 'a1', model: 'claude-haiku-5-5', contextWindowSize: 200_000 }])
+    const moved = stepped(known, { agentId: 'a1', model: 'claude-sonnet-5-5' }, 3)
+    expect(windowOf(moved, moved.agents[0]!)).toBeUndefined()
+  })
+})
+
+describe('Viele Agenten', () => {
+  const room = { wide: true, tight: false, asRows: false, perRow: 4, sideRows: 21, earlier: false }
+
+  test('ab zehn Agenten eine Liste, zwei Spalten erst bei Platzmangel', () => {
+    expect(planRows({ ...room, height: undefined, total: 9 }).perLine).toBeUndefined()
+    expect(planRows({ ...room, height: undefined, total: 10 }).perLine).toBe(1)
+    expect(planRows({ ...room, height: 70, total: 24, twoLists: true })).toEqual({ shown: 24, perLine: 1, logRows: 6 })
+    expect(planRows({ ...room, height: 50, total: 40, twoLists: true })).toMatchObject({ shown: 40, perLine: 2 })
+  })
+
+  test('64 Agenten passen in den Baum, mehr werden gezählt', () => {
+    expect(planRows({ ...room, height: undefined, total: 80, twoLists: true }).shown).toBe(64)
   })
 })

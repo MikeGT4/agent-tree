@@ -1,5 +1,6 @@
 // © 2026 Mike Pollow, Digitalroots. MIT-Lizenz.
 import type {
+  AgentTreeCache,
   AgentTreeChoices,
   AgentTreeCorrection,
   AgentTreeCounts,
@@ -20,15 +21,12 @@ export const LOG_LIMIT = 150
 export const LOG_EXCERPT = 60
 export const DESCRIPTION_LIMIT = 80
 export const LABEL_LIMIT = 40
-export const ADVISOR_CALLS_KEPT = 20
 export const TOOLS_KEPT = 5
 export const FILES_KEPT = 50
 export const CONTEXT_WARN = 70
 export const CONTEXT_ALERT = 85
 export const FEEDBACK_MS = 15000
 export const DETAIL_LIMIT = 160
-
-export type AdvisorUse = { id: string; startedAt: number; endedAt?: number }
 
 export type StepInput = {
   agentId?: string
@@ -37,7 +35,6 @@ export type StepInput = {
   effort?: string | number
   effortless?: boolean
   contextTokens?: number
-  advisorUses?: readonly AdvisorUse[]
 }
 
 export type SpawnInput = {
@@ -144,7 +141,7 @@ export function reportPinned(s: AgentTreeState, agentId: string, now = 0): Agent
   return { ...tabChosen(s, 'reports', now), reportOf: agentId }
 }
 
-export const LOG_SOURCES: readonly AgentTreeLogSource[] = ['session', 'main', 'agent', 'advisor', 'local']
+export const LOG_SOURCES: readonly AgentTreeLogSource[] = ['session', 'main', 'agent', 'local']
 
 export function logFiltered(s: AgentTreeState, source: string): AgentTreeState {
   if (source === 'all') return { ...s, logFilter: undefined }
@@ -437,7 +434,6 @@ export function createTree(now: number): AgentTreeState {
     startedAt: now,
     main: { active: false, turn: 0, returned: 0, returnedTokens: 0 },
     agents: [],
-    advisor: { total: 0, fromMain: 0, fromAgents: 0, calls: [] },
     log: [],
   }
 }
@@ -609,48 +605,7 @@ export function phaseOf(s: AgentTreeState): AgentTreePhase {
   return s.main.returned > 0 ? 'reviewing' : 'planning'
 }
 
-export function withAdvisorModel(s: AgentTreeState, model: string | undefined, pending?: string): AgentTreeState {
-  const advisor = { ...s.advisor, model }
-  if (pending) advisor.pending = pending
-  else delete advisor.pending
-  return { ...s, advisor }
-}
-
-export function advisorInUse(current: string | undefined, wanted: string | undefined): { model: string | undefined; pending: string | undefined } {
-  if (!current || !wanted || advisorFamily(current) === advisorFamily(wanted)) return { model: current, pending: undefined }
-  return { model: current, pending: wanted }
-}
-
 export type MainModels = { offer: string[]; held: string | undefined }
-
-export const ADVISOR_MODELS = ['sonnet', 'opus', 'fable'] as const
-
-export function advisorOffer(mainOffer: readonly string[] | undefined): string[] {
-  return ADVISOR_MODELS.filter(name => !mainOffer?.length || mainOffer.includes(name))
-}
-
-function familyIn(names: readonly string[], model: string | undefined): string | undefined {
-  if (!model) return undefined
-  const plain = model.toLowerCase()
-  return names.find(name => plain === name || plain.startsWith(`${name}[`) || plain.includes(`-${name}-`) || plain.endsWith(`-${name}`))
-}
-
-export function advisorFamily(model: string | undefined): string | undefined {
-  return familyIn(ADVISOR_MODELS, model)
-}
-
-export function advisorBelowMain(advisorModel: string | undefined, mainModel: string | undefined): boolean {
-  const advisor = familyIn(MODEL_FAMILIES, advisorModel)
-  const main = familyIn(MODEL_FAMILIES, mainModel)
-  if (!advisor || !main) return false
-  const order: readonly string[] = MODEL_FAMILIES
-  return order.indexOf(advisor) < order.indexOf(main)
-}
-
-export function advisorToTurnOn(last: string, mainModel: string | undefined, offer: readonly string[]): string {
-  if (!advisorBelowMain(last, mainModel)) return last
-  return offer.find(name => !advisorBelowMain(name, mainModel)) ?? last
-}
 
 export type ModelMenuRow = { kind?: unknown; value?: unknown; options?: readonly string[]; isLocked?: unknown }
 
@@ -707,26 +662,6 @@ export function turnStarted(s: AgentTreeState, input: { text: string; agentId?: 
   return logged(next, 'main', 'turn', { turn, excerpt }, now)
 }
 
-function advised(s: AgentTreeState, use: AdvisorUse, agentId: string | undefined, now: number): AgentTreeState {
-  const durationMs = use.endedAt === undefined ? undefined : Math.max(0, use.endedAt - use.startedAt)
-  const known = s.advisor.calls.find(c => c.id === use.id)
-  if (known) {
-    if (known.durationMs !== undefined || durationMs === undefined) return s
-    const calls = s.advisor.calls.map(c => (c.id === use.id ? { ...c, durationMs } : c))
-    return { ...s, advisor: { ...s.advisor, calls } }
-  }
-  const fromMain = agentId === undefined
-  const advisor = {
-    ...s.advisor,
-    total: s.advisor.total + 1,
-    fromMain: s.advisor.fromMain + (fromMain ? 1 : 0),
-    fromAgents: s.advisor.fromAgents + (fromMain ? 0 : 1),
-    calls: [...s.advisor.calls, { id: use.id, at: use.startedAt, durationMs, agentId }].slice(-ADVISOR_CALLS_KEPT),
-  }
-  const where = fromMain ? '' : findAgent(s, agentId)?.type ?? '?'
-  return logged({ ...s, advisor }, 'advisor', 'advisor', { where }, Math.min(use.startedAt, now))
-}
-
 export function stepped(s: AgentTreeState, input: StepInput, now: number): AgentTreeState {
   const effort = input.effort === undefined ? undefined : String(input.effort)
   let next = s
@@ -757,7 +692,6 @@ export function stepped(s: AgentTreeState, input: StepInput, now: number): Agent
       }
     })
   }
-  for (const use of input.advisorUses ?? []) next = advised(next, use, input.agentId, now)
   return next
 }
 
@@ -923,7 +857,127 @@ export function mainFeedback(s: AgentTreeState, now: number): Feedback | undefin
 }
 
 export function windowOf(s: AgentTreeState, node: AgentTreeNode): number | undefined {
+  if (node.window !== undefined && node.windowModel === node.model) return node.window
   return node.model !== undefined && node.model === s.main.model ? s.main.window : undefined
+}
+
+export function lacksWindow(s: AgentTreeState, agentId: string): boolean {
+  const node = findAgent(s, agentId)
+  return node !== undefined && node.status === 'running' && windowOf(s, node) === undefined
+}
+
+export function windowsNoted(s: AgentTreeState, list: readonly { id: string; model?: string; contextWindowSize?: number }[]): AgentTreeState {
+  let next = s
+  for (const entry of list) {
+    const size = entry.contextWindowSize
+    const node = findAgent(next, entry.id)
+    if (!node || typeof size !== 'number' || !(size > 0)) continue
+    if (entry.model && node.model && familyOf(entry.model) !== familyOf(node.model)) continue
+    if (node.window === size && node.windowModel === node.model) continue
+    next = withAgent(next, entry.id, n => ({ ...n, window: size, ...(n.model === undefined ? {} : { windowModel: n.model }) }))
+  }
+  return next
+}
+
+export type CacheReading = { isWarm?: unknown; expiresAt?: unknown; ttl?: unknown; lastMissCauses?: unknown; recacheTokens?: unknown }
+
+export function cacheFrom(reading: CacheReading | undefined): AgentTreeCache | undefined {
+  if (!reading || (reading.ttl !== '5m' && reading.ttl !== '1h')) return undefined
+  const causes = Array.isArray(reading.lastMissCauses) ? reading.lastMissCauses.filter((c): c is string => typeof c === 'string') : []
+  return {
+    ttl: reading.ttl,
+    ...(typeof reading.expiresAt === 'number' ? { expiresAt: reading.expiresAt } : {}),
+    ...(typeof reading.recacheTokens === 'number' && reading.recacheTokens > 0 ? { recacheTokens: reading.recacheTokens } : {}),
+    ...(causes.length ? { causes } : {}),
+  }
+}
+
+export function withCache(s: AgentTreeState, cache: AgentTreeCache | undefined): AgentTreeState {
+  const main = { ...s.main }
+  delete main.cache
+  if (cache) main.cache = cache
+  return { ...s, main }
+}
+
+const CACHE_MS = { '5m': 5 * 60_000, '1h': 60 * 60_000 } as const
+export const CACHE_SOON = 20
+
+export type CacheState = { kind: 'none' | 'warm' | 'soon' | 'cold'; leftMs: number; percent: number }
+
+export function cacheState(cache: AgentTreeCache | undefined, now: number): CacheState {
+  if (cache?.expiresAt === undefined) return { kind: 'none', leftMs: 0, percent: 0 }
+  const leftMs = cache.expiresAt - now
+  if (leftMs <= 0) return { kind: 'cold', leftMs: 0, percent: 0 }
+  const percent = Math.min(100, (leftMs / CACHE_MS[cache.ttl]) * 100)
+  return { kind: percent <= CACHE_SOON ? 'soon' : 'warm', leftMs, percent }
+}
+
+export const COMPACT_NEAR = 0.8
+export const COMPACT_WORTH = 100_000
+
+export type CompactDue = { reason: 'near' | 'cooling'; left: number; tokens: number; minutes: number }
+
+export function compactDue(s: AgentTreeState, now: number): CompactDue | undefined {
+  const { compactAt, contextTokens: tokens, cache, active } = s.main
+  if (!compactAt || tokens === undefined) return undefined
+  const state = cacheState(cache, now)
+  const facts = { left: Math.max(0, compactAt - tokens), tokens, minutes: Math.max(1, Math.ceil(state.leftMs / 60_000)) }
+  if (tokens >= compactAt * COMPACT_NEAR) return { reason: 'near', ...facts }
+  return !active && state.kind === 'soon' && tokens >= COMPACT_WORTH ? { reason: 'cooling', ...facts } : undefined
+}
+
+export function compacted(s: AgentTreeState, tokens: number | undefined): AgentTreeState {
+  if (tokens === undefined) return s
+  const { window, cache } = s.main
+  const held = cache?.recacheTokens !== undefined && cache.recacheTokens > tokens ? { cache: { ...cache, recacheTokens: tokens } } : {}
+  return { ...s, main: { ...s.main, ...held, contextTokens: tokens, ...(window ? { percent: Math.round((tokens / window) * 100) } : {}) } }
+}
+
+export function withCompactAt(s: AgentTreeState, tokens: number | undefined): AgentTreeState {
+  if (s.main.compactAt === tokens) return s
+  const { compactAt: _former, ...main } = s.main
+  return { ...s, main: tokens === undefined ? main : { ...main, compactAt: tokens } }
+}
+
+export function withContextOf(s: AgentTreeState, from: AgentTreeState): AgentTreeState {
+  const { contextTokens, window, percent, compactAt } = from.main
+  return {
+    ...s,
+    main: {
+      ...s.main,
+      ...(contextTokens === undefined ? {} : { contextTokens }),
+      ...(window === undefined ? {} : { window }),
+      ...(percent === undefined ? {} : { percent }),
+      ...(compactAt === undefined ? {} : { compactAt }),
+    },
+  }
+}
+
+export type CacheCause = 'model' | 'effort' | 'tools' | 'system' | 'history' | 'settings' | 'expired' | 'server'
+
+const CACHE_CAUSES: Record<string, CacheCause> = {
+  model_changed: 'model',
+  effort_changed: 'effort',
+  thinking_mode_changed: 'effort',
+  tools_changed: 'tools',
+  defer_loading_changed: 'tools',
+  system_prompt_changed: 'system',
+  messages_rewritten: 'history',
+  fast_mode_changed: 'settings',
+  cache_scope_or_ttl_changed: 'settings',
+  betas_changed: 'settings',
+  thinking_display_changed: 'settings',
+  auto_mode_changed: 'settings',
+  overage_changed: 'settings',
+  extra_body_changed: 'settings',
+  ttl_expired_5m: 'expired',
+  ttl_expired_1h: 'expired',
+  likely_server_side: 'server',
+}
+
+export function cacheCause(cache: AgentTreeCache | undefined): CacheCause | undefined {
+  for (const name of cache?.causes ?? []) if (CACHE_CAUSES[name]) return CACHE_CAUSES[name]
+  return undefined
 }
 
 export function contextPercent(tokens: number | undefined, window: number | undefined): number | undefined {
@@ -1155,7 +1209,7 @@ export function withLimits(s: AgentTreeState, limits: AgentTreeLimit[]): AgentTr
 }
 
 export function freshTree(from: AgentTreeState, now: number): AgentTreeState {
-  const base = carriedChoices(from, withAdvisorModel(createTree(now), from.advisor.pending ?? from.advisor.model))
+  const base = carriedChoices(from, createTree(now))
   const running = from.agents.filter(n => n.status === 'running')
   const alive = runningIds(from)
   const gone = (id: string) => !alive.has(id)
@@ -1294,11 +1348,11 @@ export function adopted(s: AgentTreeState, list: readonly ListedAgent[], now: nu
 
 export function trimmed(s: AgentTreeState, maxAgents: number): AgentTreeState {
   const limit = Math.max(1, Math.floor(maxAgents))
-  if (s.agents.length <= limit) return s
   const finished = s.agents
     .filter(n => n.status !== 'running')
     .sort((a, b) => (a.endedAt ?? a.startedAt) - (b.endedAt ?? b.startedAt))
-  const dropped = new Set(finished.slice(0, s.agents.length - limit).map(n => n.id))
+  if (finished.length <= limit) return s
+  const dropped = new Set(finished.slice(0, finished.length - limit).map(n => n.id))
   const gone = (id: string) => dropped.has(id)
   const choices = s.choices && {
     ...s.choices,

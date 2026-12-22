@@ -2,7 +2,7 @@
 import { isNewer } from './update.ts'
 import type { Lang } from './words.ts'
 
-export const VERSION = '0.7.28'
+export const VERSION = '0.8.0'
 export const SEEN_VERSION_KEY = 'seenVersion'
 export const NOTICE_LINES = 3
 
@@ -38,7 +38,8 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
   '0.7.14': {
     de: ['Verschiedene kleine Code-Änderungen'],
     en: ['Various small code changes'],
-  },  '0.7.15': {
+  },
+  '0.7.15': {
     de: ['Links in der Hilfe mit Strg+Klick öffnen'],
     en: ['Open the links in Help with Ctrl+click'],
   },
@@ -59,20 +60,12 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
     en: ['Optional local model for simple tasks (Ollama, LM Studio)'],
   },
   '0.7.20': {
-    de: ['Berater-Modell per Drop-down, Modelle mit 1M Kontext', 'Teile der Leiste ein- und ausblenden', 'Diese Karte bleibt, bis du OK drückst'],
-    en: ['Advisor model drop-down, models with 1M context', 'Show or hide parts of the pane', 'This card stays until you press OK'],
+    de: ['Modelle mit 1M Kontext zur Wahl', 'Teile der Leiste ein- und ausblenden', 'Diese Karte bleibt, bis du OK drückst'],
+    en: ['Models with 1M context to choose from', 'Show or hide parts of the pane', 'This card stays until you press OK'],
   },
   '0.7.21': {
     de: ['Festliches Start-Intro an Weihnachten, Neujahr, Halloween und Ostern'],
     en: ['A festive start intro at Christmas, New Year, Halloween and Easter'],
-  },
-  '0.7.22': {
-    de: ['Berater unter dem Hauptmodell: Hinweis „nur Unteragenten“'],
-    en: ['Advisor below the main model: marked “subagents only”'],
-  },
-  '0.7.23': {
-    de: ['Neues Berater-Modell: Hinweis, dass es ab dem nächsten /clear berät'],
-    en: ['New advisor model: a note that it advises from the next /clear'],
   },
   '0.7.24': {
     de: ['Festliche Intros auch im Advent, an Nikolaus, Fastnacht und Valentinstag'],
@@ -93,6 +86,10 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
   '0.7.28': {
     de: ['Das Festtags-Bild bleibt noch zwei Sekunden länger stehen'],
     en: ['The festive picture stays two more seconds'],
+  },
+  '0.8.0': {
+    de: ['Prompt-Cache und Auto-Compact im Blick, c verdichtet sofort', 'Fenster: ein ! zeigt, welches Terminal auf dich wartet', 'Neue Stile: Rund, Doppelt, Schatten; der Berater-Kasten entfällt'],
+    en: ['Prompt cache and auto-compact in view, c compacts right away', 'Terminals: a ! shows which terminal is waiting for you', 'New styles: Round, Double, Shadow; the advisor box is gone'],
   },
 }
 

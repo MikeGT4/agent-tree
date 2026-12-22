@@ -84,10 +84,10 @@ export function withScrollBar(ui: Ui, drawn: RenderElement, width: number, view:
       {drawn}
       <Box key="scrollbar" position="absolute" top={top} left={width} width={1} height={view.rows} flexDirection="column">
         {Array.from({ length: view.rows }, (_, i) => {
-          const on = i >= thumb.start && i < thumb.start + thumb.size
+          const filled = i >= thumb.start && i < thumb.start + thumb.size
           return (
-            <Text key={`scrollbar:${i}`} color={on ? colors.thumb : colors.track}>
-              {on ? '┃' : '│'}
+            <Text key={`scrollbar:${i}`} color={filled ? colors.thumb : colors.track}>
+              {filled ? '┃' : '│'}
             </Text>
           )
         })}

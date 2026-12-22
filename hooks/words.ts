@@ -2,6 +2,8 @@
 import type { AgentTreeCorrectionState, AgentTreeLogEntry, AgentTreeLogSource, AgentTreePart, AgentTreePhase, AgentTreeStatus, AgentTreeTab } from '../types'
 import type { LookRow } from './looks.ts'
 import { DEFAULT_LOOK, LOOK_OPTIONS } from './looks.ts'
+import type { CacheCause } from './model.ts'
+import type { WaitReason } from './peers.ts'
 import { effortLabel, familyLabel, fmtDuration, fmtTokens, toolKind } from './model.ts'
 import type { Holiday } from './holiday.ts'
 
@@ -10,11 +12,8 @@ export type Lang = 'de' | 'en'
 export type Words = {
   working: string
   idle: string
-  advisorOnCall: (model: string) => string
-  advisorAgentsOnly: (model: string) => string
   main: string
   agents: string
-  advisor: string
   phase: Record<AgentTreePhase, string>
   status: Record<AgentTreeStatus, string>
   mainEnd: Record<AgentTreeStatus, string>
@@ -37,17 +36,27 @@ export type Words = {
   under: string
   more: (n: number, running: number) => string
   earlier: (n: number) => string
-  advisorTitle: string
-  onCall: string
-  agentsOnly: string
-  advisorPending: (model: string) => string
-  off: string
-  reads: [string, string]
-  calls: string
-  fromMain: string
-  fromSub: string
-  last: string
   duration: string
+  cache: string
+  cacheTtl: Record<'5m' | '1h', string>
+  cacheNone: string
+  cacheWarm: (minutes: number) => string
+  cacheCold: string
+  compactIn: (tokens: string) => string
+  compactAt: (tokens: string) => string
+  compactCooling: (minutes: number, tokens: string) => string
+  compactNow: string
+  compactBusy: string
+  compactDone: (before: string, after: string) => string
+  compactSkipped: (reason: string) => string
+  peerSince: (folder: string, time: string) => string
+  cacheHolds: (tokens: string) => string
+  cacheAgain: (tokens: string) => string
+  cacheWhy: (cause: string) => string
+  cacheCause: Record<CacheCause, string>
+  waitsFor: Record<WaitReason, string>
+  peerWaitToast: (folder: string, reason: string) => string
+  failedCount: (n: number) => string
   usageEffort: string
   usageTokens: string
   quiet: (time: string) => string
@@ -92,8 +101,6 @@ export type Words = {
   peerNotesToast: (folder: string, count: number) => string
   peerNotePrompt: (folder: string, path: string) => string
   peerNoteFilled: string
-  notAsked: string
-  writes: [string, string]
   log: string
   logEmpty: string
   source: Record<AgentTreeLogSource, string>
@@ -112,6 +119,7 @@ export type Words = {
   fullReport: string
   helpKeys: string
   helpFast: string
+  helpCompact: string
   helpSize: string
   helpSizeLines: readonly string[]
   helpGlyphs: string
@@ -134,7 +142,6 @@ export type Words = {
   close: string
   noReply: string
   noAccess: string
-  advisorShort: string
   contextShort: string
   cost: (usd: number) => string
   decimal: string
@@ -155,7 +162,6 @@ export type Words = {
   limitReset: (time: string) => string
   locale: string
   introModel: (model: string) => string
-  introAdvisor: (advisor: string) => string
   introSubAgents: (choice: string) => string
   introLimits: (limits: string) => string
   introPlaying: string
@@ -184,6 +190,7 @@ export type Words = {
     agent: string
   }
   actionHint: string
+  actionHintRow: string
   stopButton: string
   writeButton: string
   detailsButton: string
@@ -204,12 +211,6 @@ export type Words = {
     stopDone: string
   }
   subModel: string
-  advisorOn: string
-  advisorOff: string
-  advisorUnavailable: string
-  advisorUnchanged: string
-  advisorBelow: (advisor: string, main: string) => string
-  advisorLater: (chosen: string, current: string) => string
   fastOn: string
   fastOff: string
   fastUnavailable: string
@@ -250,7 +251,6 @@ export type Words = {
     workflowDone: (d: Record<string, string | number>) => string
     resumed: (d: Record<string, string | number>) => string
     adopted: (d: Record<string, string | number>) => string
-    advisor: (d: Record<string, string | number>) => string
     choice: (d: Record<string, string | number>) => string
     effort: (d: Record<string, string | number>) => string
     stopRequested: (d: Record<string, string | number>) => string
@@ -266,11 +266,8 @@ export const WORDS: Record<Lang, Words> = {
   de: {
     working: 'ARBEITET',
     idle: 'BEREIT',
-    advisorOnCall: model => `BERATER ${model} AUF ABRUF`,
-    advisorAgentsOnly: model => `BERATER ${model} NUR FÜR UNTERAGENTEN`,
     main: 'Hauptsitzung',
     agents: 'Unteragenten',
-    advisor: 'Berater',
     phase: { idle: 'bereit', planning: 'plant und entscheidet', delegating: 'wartet auf Unteragenten', reviewing: 'prüft und verifiziert' },
     status: { running: 'läuft', done: 'fertig', failed: 'fehlgeschlagen', stopped: 'gestoppt' },
     mainEnd: { running: 'läuft', done: 'fertig', failed: 'fehlgeschlagen', stopped: 'abgebrochen' },
@@ -293,17 +290,27 @@ export const WORDS: Record<Lang, Words> = {
     under: 'unter',
     more: (n, r) => `+${n} ${n === 1 ? 'weiterer' : 'weitere'}${r > 0 ? `, ${r} davon ${r === 1 ? 'läuft' : 'laufen'}` : ' beendet'}`,
     earlier: n => `aus früheren Runden: ${n} ${n === 1 ? 'Agent' : 'Agenten'}`,
-    advisorTitle: 'BERATER',
-    onCall: 'auf Abruf',
-    agentsOnly: 'nur Unteragenten',
-    advisorPending: model => `${model} ab dem nächsten /clear oder /compact`,
-    off: 'nicht eingeschaltet',
-    reads: ['liest die ganze', 'Sitzung mit'],
-    calls: 'Aufrufe',
-    fromMain: 'Haupt',
-    fromSub: 'Sub',
-    last: 'zuletzt',
     duration: 'Dauer',
+    cache: 'Prompt-Cache',
+    cacheTtl: { '5m': '5 min', '1h': '1 h' },
+    cacheNone: 'noch leer',
+    cacheWarm: n => `warm, noch ${n} min`,
+    cacheCold: 'abgelaufen',
+    compactIn: tokens => `Auto-Compact in ${tokens} Tokens`,
+    compactAt: tokens => `Auto-Compact ab ${tokens}`,
+    compactCooling: (minutes, tokens) => `Prompt-Cache endet in ${minutes} min, Kontext ${tokens}`,
+    compactNow: 'jetzt verdichten',
+    compactBusy: 'Kontext wird verdichtet …',
+    compactDone: (before, after) => before && after ? `Verdichtet: ${before} → ${after}` : 'Kontext verdichtet',
+    compactSkipped: reason => `Nicht verdichtet${reason ? ` (${reason})` : ''}`,
+    peerSince: (folder, time) => `${folder} (seit ${time})`,
+    cacheHolds: tokens => `hält ${tokens}`,
+    cacheAgain: tokens => `liest ${tokens} neu`,
+    cacheWhy: cause => `neu wegen ${cause}`,
+    cacheCause: { model: 'Modell', effort: 'Stufe', tools: 'Tools', system: 'System', history: 'Verlauf', settings: 'Option', expired: 'Zeit', server: 'Server' },
+    waitsFor: { permission: 'wartet auf deine Freigabe', input: 'wartet auf deine Antwort', dialog: 'wartet: Dialog offen', other: 'wartet auf dich' },
+    peerWaitToast: (folder, reason) => `Agent Tree: ${folder} ${reason}`,
+    failedCount: n => `${n} Fehler`,
     usageEffort: 'Stufe',
     usageTokens: 'Tokens',
     quiet: time => `still seit ${time}`,
@@ -348,11 +355,9 @@ export const WORDS: Record<Lang, Words> = {
     peerNotesToast: (folder, count) => `Terminal ${folder} hat ${count} Markdown-Dateien geändert, siehe Reiter Fenster`,
     peerNotePrompt: (folder, path) => `Im Terminal ${folder} wurde ${path} geändert. Lies die Änderung und prüfe, ob sie auch die Markdown-Dateien dieses Projekts betrifft. Frag mich, bevor du etwas einträgst.`,
     peerNoteFilled: 'Die Frage steht in der Eingabe, Enter schickt sie ab',
-    notAsked: 'noch nie gefragt',
-    writes: ['schreibt nie', 'selbst Code'],
     log: 'Sitzungsprotokoll',
     logEmpty: 'noch nichts geschehen',
-    source: { session: 'sitzung', main: 'haupt', agent: 'agent', advisor: 'berater', local: 'lokal' },
+    source: { session: 'sitzung', main: 'haupt', agent: 'agent', local: 'lokal' },
     pickerFor: name => `Modell für ${name}:`,
     effortFor: 'Denkstufe:',
     mainEffortFor: 'Denkstufe der Hauptsitzung:',
@@ -365,16 +370,19 @@ export const WORDS: Record<Lang, Words> = {
     help: ['ctrl+x tab: Leiste', 'Kasten: wählen', 's: stoppen', 'e: Denkstufe', 'm: Modell', 'a: Aussehen', 'Tab: wandern'],
     tips: [
       'Tipp: Im Verlauf › anklicken: deine Frage oder der Bericht',
-      'Tipp: Kasten anklicken: stoppen, schreiben, Modell, Denkstufe',
+      'Tipp: ctrl+x tab, dann Tab und Enter: alles geht ohne Maus',
       'Tipp: Überschrift der Hauptsitzung anklicken: Modell wechseln',
       'Tipp: Reiter Berichte zeigt die ganze Antwort jedes Agenten',
-      'Tipp: a öffnet das Aussehen: fünf Stile, vier Farbschemata',
+      'Tipp: a öffnet das Aussehen: acht Stile, vier Farbschemata',
+      'Tipp: Prompt-Cache: so lange bleibt deine nächste Frage günstig',
+      'Tipp: ! am Reiter Fenster: ein anderes Terminal wartet auf dich',
       'Tipp: Reiter ? zeigt alle Tasten',
     ],
     tabs: { tree: 'Baum', reports: 'Berichte', files: 'Dateien', log: 'Verlauf', usage: 'Kosten', terminals: 'Fenster', help: '?' },
     fullReport: 'ganzer Bericht ›',
     helpKeys: 'Tasten',
     helpFast: 'f: Fast Mode',
+    helpCompact: 'c: Kontext verdichten, sobald die Zeile dazu erscheint',
     helpSize: 'Größe',
     helpSizeLines: ['Linke Kante der Leiste mit der Maus ziehen: breiter oder schmaler.', 'Die Breite bleibt für neue Sitzungen.'],
     helpGlyphs: 'Zeichen',
@@ -397,7 +405,6 @@ export const WORDS: Record<Lang, Words> = {
     close: 'schließen',
     noReply: 'noch keine Antwort',
     noAccess: 'nicht lesbar',
-    advisorShort: 'Berater',
     contextShort: 'Kontext',
     cost: usd => `${usd.toFixed(2).replace('.', ',')} $`,
     decimal: ',',
@@ -418,7 +425,6 @@ export const WORDS: Record<Lang, Words> = {
     limitReset: time => `bis ${time}`,
     locale: 'de-DE',
     introModel: model => `Modell ${model}`,
-    introAdvisor: advisor => `Berater ${advisor}`,
     introSubAgents: choice => `Unteragenten ${choice}`,
     introLimits: limits => `Limits ${limits}`,
     introPlaying: 'Intro läuft',
@@ -464,6 +470,7 @@ export const WORDS: Record<Lang, Words> = {
       agent: 'startet einen Agenten',
     },
     actionHint: 'Kasten anklicken: stoppen, schreiben, Modell, Denkstufe',
+    actionHintRow: 'Zeile anklicken: stoppen, schreiben, Modell, Denkstufe',
     stopButton: 'Stoppen',
     writeButton: 'Schreiben',
     detailsButton: 'Details',
@@ -484,12 +491,6 @@ export const WORDS: Record<Lang, Words> = {
       stopDone: '■ gestoppt',
     },
     subModel: 'Unteragenten-Modell',
-    advisorOn: 'einschalten',
-    advisorOff: 'ausschalten',
-    advisorUnavailable: 'Agent Tree: /advisor ist in dieser Sitzung nicht verfügbar',
-    advisorUnchanged: 'Agent Tree: Claude Code hat den Berater nicht umgestellt, der Grund steht im Chat',
-    advisorBelow: (advisor, main) => `Agent Tree: ${advisor} ist schwächer als ${main} und berät nur Unteragenten`,
-    advisorLater: (chosen, current) => `Agent Tree: ${chosen} berät ab dem nächsten /clear oder /compact, bis dahin bleibt ${current}`,
     fastOn: '↯ Fast Mode: an',
     fastOff: '↯ Fast Mode: aus',
     fastUnavailable: 'Agent Tree: /fast ist in dieser Sitzung nicht verfügbar',
@@ -503,13 +504,13 @@ export const WORDS: Record<Lang, Words> = {
     look: 'Aussehen',
     lookRow: { style: 'Stil', colors: 'Farben', light: 'Licht' },
     lookOption: {
-      style: { line: 'Linie', pixel: 'Pixel', braille: 'Braille', hud: 'HUD', ascii: 'ASCII' },
+      style: { line: 'Linie', round: 'Rund', double: 'Doppelt', shadow: 'Schatten', pixel: 'Pixel', braille: 'Braille', hud: 'HUD', ascii: 'ASCII' },
       colors: { original: 'Original', light: 'Hell', retro: 'Retro', mono: 'Mono' },
       light: { standard: 'Standard', white: 'Weiß', gold: 'Gold', cyan: 'Cyan', magenta: 'Magenta' },
     },
     lookReset: 'zurück auf Standard',
     lookParts: 'Teile',
-    part: { advisor: 'Berater', local: 'Lokal', log: 'Protokoll', limits: 'Limits' },
+    part: { cache: 'Cache', local: 'Lokal', log: 'Protokoll', limits: 'Limits' },
     lookThemeNote: scheme => `gilt für das ${scheme === 'light' ? 'helle' : 'dunkle'} Farbthema von Claude Code`,
     saveFailed: 'Agent Tree konnte die Einstellung nicht speichern, sie gilt nur bis zum Ende der Sitzung',
     waitingForMessage: 'wartet auf Nachricht',
@@ -537,7 +538,6 @@ export const WORDS: Record<Lang, Words> = {
       workflowDone: d => `Workflow fertig: ${d.size} ${Number(d.size) === 1 ? 'Agent' : 'Agenten'}`,
       resumed: d => `${d.type} fortgesetzt: ${d.description}`,
       adopted: d => `${d.count} ${Number(d.count) === 1 ? 'Agent' : 'Agenten'} aus der Agentenliste übernommen`,
-      advisor: d => `gefragt aus ${d.where ? d.where : 'Hauptsitzung'}`,
       choice: d => `Modell für ${d.who ? d.who : 'neue Unteragenten'}: ${familyOr(d.family, 'Standard')}`,
       effort: d =>
         `${d.main ? 'Denkstufe der Hauptsitzung' : `Denkstufe für ${d.who ? d.who : 'neue Unteragenten'}`}: ${d.effort ? effortLabel(String(d.effort)) : 'Standard'}`,
@@ -550,11 +550,8 @@ export const WORDS: Record<Lang, Words> = {
   en: {
     working: 'WORKING',
     idle: 'IDLE',
-    advisorOnCall: model => `ADVISOR ${model} ON CALL`,
-    advisorAgentsOnly: model => `ADVISOR ${model} SUBAGENTS ONLY`,
     main: 'Main session',
     agents: 'Sub-agents',
-    advisor: 'Advisor',
     phase: { idle: 'idle', planning: 'plans and decides', delegating: 'waits for sub-agents', reviewing: 'reviews and verifies' },
     status: { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' },
     mainEnd: { running: 'running', done: 'done', failed: 'failed', stopped: 'aborted' },
@@ -577,17 +574,27 @@ export const WORDS: Record<Lang, Words> = {
     under: 'under',
     more: (n, r) => (r > 0 ? `+${n} more, ${r} of them running` : `+${n} more finished`),
     earlier: n => `from earlier rounds: ${n} ${n === 1 ? 'agent' : 'agents'}`,
-    advisorTitle: 'ADVISOR',
-    onCall: 'on call',
-    agentsOnly: 'subagents only',
-    advisorPending: model => `${model} from the next /clear or /compact`,
-    off: 'not enabled',
-    reads: ['reads the whole', 'session'],
-    calls: 'Calls',
-    fromMain: 'main',
-    fromSub: 'sub',
-    last: 'last',
     duration: 'took',
+    cache: 'Prompt cache',
+    cacheTtl: { '5m': '5 min', '1h': '1 h' },
+    cacheNone: 'still empty',
+    cacheWarm: n => `warm, ${n} min left`,
+    cacheCold: 'expired',
+    compactIn: tokens => `Auto-compact in ${tokens} tokens`,
+    compactAt: tokens => `auto-compact at ${tokens}`,
+    compactCooling: (minutes, tokens) => `Prompt cache ends in ${minutes} min, context ${tokens}`,
+    compactNow: 'compact now',
+    compactBusy: 'compacting the context …',
+    compactDone: (before, after) => before && after ? `Compacted: ${before} → ${after}` : 'Context compacted',
+    compactSkipped: reason => `Not compacted${reason ? ` (${reason})` : ''}`,
+    peerSince: (folder, time) => `${folder} (since ${time})`,
+    cacheHolds: tokens => `holds ${tokens}`,
+    cacheAgain: tokens => `rereads ${tokens}`,
+    cacheWhy: cause => `rebuilt: ${cause}`,
+    cacheCause: { model: 'model', effort: 'effort', tools: 'tools', system: 'system', history: 'history', settings: 'option', expired: 'time', server: 'server' },
+    waitsFor: { permission: 'waits for your approval', input: 'waits for your answer', dialog: 'waits: dialog open', other: 'waits for you' },
+    peerWaitToast: (folder, reason) => `Agent Tree: ${folder} ${reason}`,
+    failedCount: n => `${n} failed`,
     usageEffort: 'Effort',
     usageTokens: 'Tokens',
     quiet: time => `quiet for ${time}`,
@@ -632,11 +639,9 @@ export const WORDS: Record<Lang, Words> = {
     peerNotesToast: (folder, count) => `The terminal ${folder} changed ${count} Markdown files, see the Terminals tab`,
     peerNotePrompt: (folder, path) => `In the terminal ${folder}, ${path} was changed. Read the change and check whether it also concerns the Markdown files of this project. Ask me before you write anything.`,
     peerNoteFilled: 'The question is in your prompt, Enter sends it',
-    notAsked: 'not asked yet',
-    writes: ['never writes', 'code itself'],
     log: 'Session log',
     logEmpty: 'nothing happened yet',
-    source: { session: 'session', main: 'main', agent: 'agent', advisor: 'advisor', local: 'local' },
+    source: { session: 'session', main: 'main', agent: 'agent', local: 'local' },
     pickerFor: name => `Model for ${name}:`,
     effortFor: 'Effort:',
     mainEffortFor: 'Main session effort:',
@@ -649,16 +654,19 @@ export const WORDS: Record<Lang, Words> = {
     help: ['ctrl+x tab: pane', 'box: select', 's: stop', 'e: effort', 'm: model', 'a: look', 'Tab: move'],
     tips: [
       'Tip: in the Log, click › for your prompt or the report',
-      'Tip: click a box to stop, write, switch model or effort',
+      'Tip: ctrl+x tab, then Tab and Enter: no mouse needed',
       'Tip: click the main session title to switch its model',
       'Tip: the Reports tab shows each agent’s full answer',
-      'Tip: a opens the look: five styles, four color schemes',
+      'Tip: a opens the look: eight styles, four color schemes',
+      'Tip: prompt cache: how long your next question stays cheap',
+      'Tip: ! on the Terminals tab: another terminal waits for you',
       'Tip: the ? tab lists every key',
     ],
     tabs: { tree: 'Tree', reports: 'Reports', files: 'Files', log: 'Log', usage: 'Cost', terminals: 'Terminals', help: '?' },
     fullReport: 'full report ›',
     helpKeys: 'Keys',
     helpFast: 'f: fast mode',
+    helpCompact: 'c: compact the context, once its line appears',
     helpSize: 'Size',
     helpSizeLines: ['Drag the left edge of the pane with the mouse: wider or narrower.', 'The width is kept for new sessions.'],
     helpGlyphs: 'Signs',
@@ -681,7 +689,6 @@ export const WORDS: Record<Lang, Words> = {
     close: 'close',
     noReply: 'no answer yet',
     noAccess: 'not readable',
-    advisorShort: 'advisor',
     contextShort: 'context',
     cost: usd => `$${usd.toFixed(2)}`,
     decimal: '.',
@@ -702,7 +709,6 @@ export const WORDS: Record<Lang, Words> = {
     limitReset: time => `resets ${time}`,
     locale: 'en-US',
     introModel: model => `model ${model}`,
-    introAdvisor: advisor => `advisor ${advisor}`,
     introSubAgents: choice => `sub-agents ${choice}`,
     introLimits: limits => `limits ${limits}`,
     introPlaying: 'Intro playing',
@@ -747,6 +753,7 @@ export const WORDS: Record<Lang, Words> = {
       agent: 'starts an agent',
     },
     actionHint: 'Click a box: stop, write, model, effort',
+    actionHintRow: 'Click a row: stop, write, model, effort',
     stopButton: 'Stop',
     writeButton: 'Write',
     detailsButton: 'Details',
@@ -767,12 +774,6 @@ export const WORDS: Record<Lang, Words> = {
       stopDone: '■ Stopped',
     },
     subModel: 'Sub-agent model',
-    advisorOn: 'turn on',
-    advisorOff: 'turn off',
-    advisorUnavailable: 'Agent Tree: /advisor is not available in this session',
-    advisorUnchanged: 'Agent Tree: Claude Code did not switch the advisor, the transcript says why',
-    advisorBelow: (advisor, main) => `Agent Tree: ${advisor} is less capable than ${main} and only advises subagents`,
-    advisorLater: (chosen, current) => `Agent Tree: ${chosen} advises from the next /clear or /compact, until then ${current} stays`,
     fastOn: '↯ Fast mode: on',
     fastOff: '↯ Fast mode: off',
     fastUnavailable: 'Agent Tree: /fast is not available in this session',
@@ -786,13 +787,13 @@ export const WORDS: Record<Lang, Words> = {
     look: 'Look',
     lookRow: { style: 'Style', colors: 'Colors', light: 'Glow' },
     lookOption: {
-      style: { line: 'Line', pixel: 'Pixel', braille: 'Braille', hud: 'HUD', ascii: 'ASCII' },
+      style: { line: 'Line', round: 'Round', double: 'Double', shadow: 'Shadow', pixel: 'Pixel', braille: 'Braille', hud: 'HUD', ascii: 'ASCII' },
       colors: { original: 'Original', light: 'Light', retro: 'Retro', mono: 'Mono' },
       light: { standard: 'Default', white: 'White', gold: 'Gold', cyan: 'Cyan', magenta: 'Magenta' },
     },
     lookReset: 'Reset',
     lookParts: 'Parts',
-    part: { advisor: 'Advisor', local: 'Local', log: 'Log', limits: 'Limits' },
+    part: { cache: 'Cache', local: 'Local', log: 'Log', limits: 'Limits' },
     lookThemeNote: scheme => `applies to Claude Code's ${scheme === 'light' ? 'light' : 'dark'} theme`,
     saveFailed: 'Agent Tree could not save the setting, it holds until the session ends',
     waitingForMessage: 'waits for a message',
@@ -820,7 +821,6 @@ export const WORDS: Record<Lang, Words> = {
       workflowDone: d => `Workflow done: ${d.size} ${Number(d.size) === 1 ? 'agent' : 'agents'}`,
       resumed: d => `${d.type} resumed: ${d.description}`,
       adopted: d => `${d.count} ${Number(d.count) === 1 ? 'agent' : 'agents'} taken over from the agent list`,
-      advisor: d => `consulted from ${d.where ? d.where : 'main session'}`,
       choice: d => `Model for ${d.who ? d.who : 'new sub-agents'}: ${familyOr(d.family, 'Default')}`,
       effort: d =>
         `${d.main ? 'Main session effort' : `Effort for ${d.who ? d.who : 'new sub-agents'}`}: ${d.effort ? effortLabel(String(d.effort)) : 'Default'}`,

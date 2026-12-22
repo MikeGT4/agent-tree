@@ -1,7 +1,7 @@
 // © 2026 Mike Pollow, Digitalroots. MIT-Lizenz.
 import { describe, expect, test } from 'claude-code/testing'
 
-import { PEER_FILES, changeNoted, crossClashes, folderOf, isForgotten, isMarkdown, isOpen, peerNews, peerOf } from '../hooks/peers.ts'
+import { PEER_FILES, changeNoted, crossClashes, folderOf, isForgotten, isMarkdown, isOpen, peerNews, peerOf, waitOf, waitingPeers, withStatus } from '../hooks/peers.ts'
 import type { Peer } from '../hooks/peers.ts'
 
 const peer = (id: string, at: number, rootKey = id): Peer => ({ id, folder: `ordner-${id}`, rootKey, running: 0, at, changed: [], notes: [] })
@@ -54,5 +54,17 @@ describe('Terminals', () => {
     expect(news.map(n => n.name)).toEqual(['CLAUDE.md'])
     expect(peerNews(self, [other], new Set([news[0]?.mark ?? '']), 200)).toEqual([])
     expect(peerNews(self, [other], new Set(), 100 + 2 * 60 * 60_000)).toEqual([])
+  })
+
+  test('ein wartendes Terminal nennt den Grund, ein geschlossenes zählt nicht', () => {
+    expect(waitOf('busy', 'permission')).toBeUndefined()
+    expect(waitOf('waiting', 'etwas neues')).toBe('other')
+    const waits = withStatus(peer('b', 0), 'other')
+    expect(peerOf({ ...waits })).toEqual(waits)
+    expect(peerOf({ ...waits, waits: 'fremd' })).toEqual(peer('b', 0))
+    expect(waitingPeers([waits, peer('c', 0)], 1000).map(p => p.id)).toEqual(['b'])
+    expect(waitingPeers([waits], 80_000).map(p => p.id)).toEqual(['b'])
+    expect(waitingPeers([waits], 100_000)).toEqual([])
+    expect(withStatus(waits, undefined)).toEqual(peer('b', 0))
   })
 })

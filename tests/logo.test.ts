@@ -110,7 +110,7 @@ describe('Logo', () => {
   })
 
   test('Startzeilen nennen nur, was bekannt ist', () => {
-    expect(introLines({ advisor: 'Opus' }, WORDS.de)).toEqual(['Berater Opus'])
+    expect(introLines({ limits: 'Woche 52 %' }, WORDS.de)).toEqual([WORDS.de.introLimits('Woche 52 %')])
     expect(introLines({ model: 'Opus 5.5', effort: 'max', subAgents: 'Sonnet · Low', limits: '5 h 27 % · Woche 6 %' }, WORDS.de)).toEqual([
       'Modell Opus 5.5 · max',
       'Unteragenten Sonnet · Low',

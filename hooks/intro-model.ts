@@ -5,7 +5,7 @@ import type { Holiday } from './holiday.ts'
 import { GROW_TO, INTRO_MS, LOGO_SMALL, logoLayout, logoRows } from './logo.ts'
 import type { LogoRun } from './logo.ts'
 import type { Palette } from './looks.ts'
-import { advisorBelowMain, choicesOf, effortLabel, modelLabel } from './model.ts'
+import { choicesOf, effortLabel, modelLabel } from './model.ts'
 import { familyOr, wordsFor } from './words.ts'
 import type { Lang, Words } from './words.ts'
 
@@ -16,7 +16,7 @@ const TITLE_FROM = 600
 const TITLE_STEP = 35
 const LINE_STEP = 110
 
-export type IntroInfo = { model?: string; effort?: string; advisor?: string; subAgents?: string; limits?: string }
+export type IntroInfo = { model?: string; effort?: string; subAgents?: string; limits?: string }
 export type IntroLook = { palette: Palette; lang: Lang; info: IntroInfo; holiday?: Holiday; year?: number }
 export type IntroRun = LogoRun
 export type IntroGreeting = { text: string; width: number; color: string; lit: boolean }
@@ -39,7 +39,6 @@ export function introInfo(s: AgentTreeState, w: Words, modelSetting?: string): I
   return {
     ...(model ? { model: modelLabel(model) } : {}),
     ...(effort ? { effort: effortLabel(effort) } : {}),
-    ...(s.advisor.model ? { advisor: advisorBelowMain(s.advisor.model, model) ? `${modelLabel(s.advisor.model)} · ${w.agentsOnly}` : modelLabel(s.advisor.model) } : {}),
     ...(subAgents ? { subAgents } : {}),
     ...(limits ? { limits } : {}),
   }
@@ -49,7 +48,6 @@ export function introLines(info: IntroInfo, w: Words): string[] {
   const model = info.model && (info.effort ? `${info.model} · ${info.effort}` : info.model)
   return [
     model ? w.introModel(model) : undefined,
-    info.advisor ? w.introAdvisor(info.advisor) : undefined,
     info.subAgents ? w.introSubAgents(info.subAgents) : undefined,
     info.limits ? w.introLimits(info.limits) : undefined,
   ].filter((line): line is string => line !== undefined)

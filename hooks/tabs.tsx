@@ -3,10 +3,12 @@ import type { Elements } from 'claude-code'
 
 import type { AgentTreeLogEntry, AgentTreeLogSource, AgentTreeNode, AgentTreeReport, AgentTreeState, AgentTreeTab } from '../types'
 import { frameEdges, restyleLine, statusColor } from './looks.ts'
+import { cacheFacts, cacheTone } from './app.tsx'
 import type { Glyphs, Palette } from './looks.ts'
 import type { Peer, PeerClash, PeerNews } from './peers.ts'
+import { isWaiting, sharesName } from './peers.ts'
 import type { LocalView } from './local.ts'
-import { EFFORT_LEVELS, pathKey, quietFor, LOG_SOURCES, MAIN, TABS, clashShown, effortLabel, logTarget, clockTime, contextLevel, contextPercent, cut, fmtShortDuration, fmtTokens, modelLabel, typeLabel, windowOf } from './model.ts'
+import { EFFORT_LEVELS, pathKey, quietFor, LOG_SOURCES, MAIN, TABS, clashShown, effortLabel, logTarget, clockTime, contextLevel, contextPercent, cut, fmtShortDuration, fmtTokens, modelLabel, resetTime, typeLabel, windowOf } from './model.ts'
 import { helpItems, logLine } from './words.ts'
 import type { Lang, Words } from './words.ts'
 import { VERSION, newsBetween } from './news.ts'
@@ -421,6 +423,7 @@ export type UsageInput = ViewInput & {
   now: number
   limits: readonly { text: string; color: string }[]
   mainLine: string
+  compactLine?: string
   local?: LocalView
 }
 
@@ -453,6 +456,7 @@ export function drawUsage(ui: Ui, o: UsageInput) {
     const filled = Math.max(0, Math.min(USAGE_BAR, Math.round((percent / 100) * USAGE_BAR)))
     return `${o.glyphs.bar.full.repeat(filled)}${o.glyphs.bar.empty.repeat(USAGE_BAR - filled)}`
   }
+  const cacheNow = cacheFacts(o.s, o.now, o.w)
   const groups = usageGroups(o.s, o.now)
   const total = groups.reduce<UsageGroup>(
     (sum, g) => ({ agents: sum.agents + g.agents, tokens: sum.tokens + g.tokens, ms: sum.ms + g.ms, ...(g.usd !== undefined || sum.usd !== undefined ? { usd: (sum.usd ?? 0) + (g.usd ?? 0) } : {}) }),
@@ -460,6 +464,7 @@ export function drawUsage(ui: Ui, o: UsageInput) {
   )
   const groupLine = (g: UsageGroup) =>
     [o.w.usageAgents(g.agents), ...(g.tokens > 0 ? [`${fmtTokens(g.tokens, o.w.decimal)} Tokens`] : []), ...(g.usd !== undefined ? [o.w.cost(g.usd)] : []), fmtShortDuration(g.ms)].join(' · ')
+  const compactFits = [...`${o.w.main} · ${o.mainLine} · ${o.compactLine ?? ''}`].length <= o.width
   return (
     <Box key="usage-view" flexDirection="column" width={o.width} marginTop={1}>
       {rows.length === 0 ? (
@@ -518,8 +523,18 @@ export function drawUsage(ui: Ui, o: UsageInput) {
           <Text bold color={o.palette.main}>
             {o.w.main}
           </Text>
-          {` · ${o.mainLine}`}
+          {` · ${o.mainLine}${o.compactLine && compactFits ? ` · ${o.compactLine}` : ''}`}
         </Text>
+        {o.compactLine && !compactFits ? <Text key="usage-compact" color={o.palette.dim} wrap="truncate-end">{`  ${o.compactLine}`}</Text> : null}
+        {o.s.main.cache ? (
+          <Text key="usage-cache" wrap="truncate-end">
+            <Text bold color={o.palette.cache}>
+              {o.w.cache}
+            </Text>
+            <Text color={cacheTone(cacheNow.kind, o.palette)}>{` · ${cacheNow.words}`}</Text>
+            {[cacheNow.size, cacheNow.reason].filter(Boolean).map(part => ` · ${part}`).join('')}
+          </Text>
+        ) : null}
         {o.limits.map((l, i) => (
           <Text key={`usage-limit:${i}`} color={l.color} wrap="truncate-end">
             {l.text}
@@ -551,10 +566,23 @@ export type TerminalsInput = ViewInput & {
   drop?: (mark: string) => void
 }
 
+function openedAt(since: number, now: number, locale: string): string {
+  const time = resetTime('five_hour', new Date(since).toISOString(), locale) ?? clockTime(since)
+  if (new Date(since).toDateString() === new Date(now).toDateString()) return time
+  try {
+    return `${new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(since)}, ${time}`
+  } catch {
+    return time
+  }
+}
+
 export function drawTerminals(ui: Ui, o: TerminalsInput) {
   const { Box, Text, Button } = ui
   const view = o.peers
   const line = (p: Peer, here: boolean) => {
+    const waits = !here && p.waits && isWaiting(p, o.now) ? o.w.waitsFor[p.waits] : ''
+    const open = view ? [view.self, ...view.others] : []
+    const name = p.since && sharesName(p, open) ? o.w.peerSince(p.folder, openedAt(p.since, o.now, o.w.locale)) : p.folder
     const parts = [
       ...(p.branch ? [p.branch] : []),
       ...(p.dirty ? [o.w.peerDirty(p.dirty)] : []),
@@ -562,13 +590,19 @@ export function drawTerminals(ui: Ui, o: TerminalsInput) {
       ...(p.costUsd !== undefined ? [o.w.cost(p.costUsd)] : []),
       ...(here ? [] : [o.w.peerAgo(fmtShortDuration(Math.max(0, o.now - p.at)))]),
     ]
+    const details = parts.join(' · ')
+    const isSplit = [...name, ...waits, ...details].length + (waits ? 6 : 3) > o.width
     return (
-      <Text key={`peer:${p.id}`} wrap="truncate-end">
-        <Text bold color={here ? o.palette.main : o.palette.agent}>
-          {p.folder}
+      <Box key={`peer:${p.id}`} flexDirection="column" width={o.width}>
+        <Text wrap="truncate-end">
+          <Text bold color={here ? o.palette.main : o.palette.agent}>
+            {name}
+          </Text>
+          {waits ? <Text bold color={o.palette.warn}>{` · ${waits}`}</Text> : null}
+          {details && !isSplit ? ` · ${details}` : ''}
         </Text>
-        {parts.length ? ` · ${parts.join(' · ')}` : ''}
-      </Text>
+        {details && isSplit ? <Text color={o.palette.dim} wrap="truncate-end">{`  ${details}`}</Text> : null}
+      </Box>
     )
   }
   if (!view) {
@@ -588,7 +622,7 @@ export function drawTerminals(ui: Ui, o: TerminalsInput) {
         <Text bold color={o.palette.main}>
           {o.w.peerOthers}
         </Text>
-        {view.others.length === 0 ? <Text color={o.palette.dim}>{o.w.peerNone}</Text> : [...view.others].sort((a, b) => b.at - a.at).map(p => line(p, false))}
+        {view.others.length === 0 ? <Text color={o.palette.dim}>{o.w.peerNone}</Text> : [...view.others].sort((a, b) => Number(isWaiting(b, o.now)) - Number(isWaiting(a, o.now)) || b.at - a.at).map(p => line(p, false))}
       </Box>
       {view.clashes.length ? (
         <Box key="peer-clashes" flexDirection="column" width={o.width} marginTop={1}>
@@ -649,7 +683,7 @@ export function drawHelp(ui: Ui, o: HelpInput) {
   ]
   return (
     <Box key="help-view" flexDirection="column" width={o.width}>
-      {section('help-keys', o.w.helpKeys, helpItems(o.w, o.s.main.fast !== undefined))}
+      {section('help-keys', o.w.helpKeys, [...helpItems(o.w, o.s.main.fast !== undefined), o.w.helpCompact])}
       {o.docked ? section('help-size', o.w.helpSize, o.w.helpSizeLines) : null}
       {section('help-version', `${o.w.helpVersion} ${VERSION}`, [...newsBetween(undefined, VERSION, o.lang), o.w.helpCodeMode])}
       {section('help-glyphs', o.w.helpGlyphs, glyphLines)}
