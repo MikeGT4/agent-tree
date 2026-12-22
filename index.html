@@ -39,11 +39,11 @@
   <section class="auftakt">
     <div class="auftakt-text">
       <h1><span>See every sub-agent</span> <span class="akzent">live, next to your chat!</span></h1>
-      <p class="einstieg">A side pane for Claude Code that shows a session's agents as a live tree.</p>
+      <p class="einstieg">A side pane for Claude Code that shows a session's agents as a live tree.<br>It also counts down how long your prompt cache stays warm: after a longer break, your next message reads the whole context again.</p>
       <div class="befehl">
         <code id="befehl-oben">claude plugin install agent-tree <span class="zusammen">--marketplace MikeGT4/agent-tree</span></code>
         <button type="button" class="knopf" data-kopie="befehl-oben" data-fertig="Copied">Copy install command</button>
-        <p class="rand">Free, MIT. Needs Claude Code 2.1.292+.</p>
+        <p class="rand">Free, MIT. Needs Claude Code 2.1.326+.</p>
       </div>
     </div>
     <div class="buehne buehne-auftakt">
@@ -60,7 +60,7 @@
       </figure>
       <figure class="fenster fenster-leiste">
         <div class="fensterleiste" aria-hidden="true"><i></i><i></i><i></i></div>
-        <video class="film" muted loop playsinline preload="none" width="768" height="1152" poster="assets/media/leiste-poster.webp" aria-label="Recording of the Agent Tree pane with three running sub-agents">
+        <video class="film" muted loop playsinline preload="none" width="1188" height="1440" poster="assets/media/leiste-poster.webp" aria-label="Recording of the Agent Tree pane with three running sub-agents">
           <source src="assets/media/leiste.mp4" type="video/mp4">
         </video>
       </figure>
@@ -76,10 +76,10 @@
       </div>
       <figure class="fenster">
         <div class="fensterleiste" aria-hidden="true"><i></i><i></i><i></i></div>
-        <video class="film film-breit" muted loop playsinline preload="none" width="2448" height="1464" poster="assets/media/warnung-breit-poster.webp" data-ruhebild="assets/media/warnung-breit-nah.webp" aria-label="Recording: the whole terminal, then a zoom into Agent Tree. Two of the three agent boxes get a warning sign, and the Files tab lists the file both agents change">
+        <video class="film film-breit" muted loop playsinline preload="none" width="2448" height="1464" poster="assets/media/warnung-breit-poster.webp" data-ruhebild="assets/media/warnung-breit-nah.webp" aria-label="Recording: the whole terminal, then a zoom into Agent Tree. A click stops one agent, and a warning says that a second agent edits the same file">
           <source src="assets/media/warnung-breit.mp4" type="video/mp4">
         </video>
-        <video class="film film-hoch" muted loop playsinline preload="none" width="1188" height="1440" poster="assets/media/warnung-hoch-poster.webp" aria-label="Recording: the whole terminal, then Agent Tree alone. Two of the three agent boxes get a warning sign, and the Files tab lists the file both agents change">
+        <video class="film film-hoch" muted loop playsinline preload="none" width="1188" height="1440" poster="assets/media/warnung-hoch-poster.webp" aria-label="Recording: the whole terminal, then Agent Tree alone. A click stops one agent, and a warning says that a second agent edits the same file">
           <source src="assets/media/warnung-hoch.mp4" type="video/mp4">
         </video>
       </figure>
@@ -87,14 +87,14 @@
     <section class="szene">
       <div class="titel">
         <h2><span>Click a box,</span> <span class="akzent">switch its model!</span></h2>
-        <p>Stop one agent, not the whole session. You pick the advisor and a 1M main model right here.</p>
+        <p>Stop one agent, not the whole session. You pick a 1M main model and compact the context with one click right here.</p>
       </div>
       <figure class="fenster">
         <div class="fensterleiste" aria-hidden="true"><i></i><i></i><i></i></div>
         <video class="film film-breit" muted loop playsinline preload="none" width="2448" height="1464" poster="assets/media/hebel-breit-poster.webp" data-ruhebild="assets/media/hebel-breit-nah.webp" aria-label="Recording: the whole terminal, then a zoom into Agent Tree. A click selects an agent box, its model is switched, then another agent is stopped">
           <source src="assets/media/hebel-breit.mp4" type="video/mp4">
         </video>
-        <video class="film film-hoch" muted loop playsinline preload="none" width="1188" height="1098" poster="assets/media/hebel-hoch-poster.webp" aria-label="Recording: the whole terminal, then Agent Tree alone. A click selects an agent box, its model is switched, then another agent is stopped">
+        <video class="film film-hoch" muted loop playsinline preload="none" width="1188" height="1440" poster="assets/media/hebel-hoch-poster.webp" aria-label="Recording: the whole terminal, then Agent Tree alone. A click selects an agent box, its model is switched, then another agent is stopped">
           <source src="assets/media/hebel-hoch.mp4" type="video/mp4">
         </video>
       </figure>
@@ -116,15 +116,15 @@
     </section>
     <section class="szene">
       <div class="titel">
-        <h2><span>Five styles, four color schemes,</span> <span class="akzent">pick your look!</span></h2>
+        <h2><span>Eight styles, four color schemes,</span> <span class="akzent">pick your look!</span></h2>
         <p>Hide the parts you don't need. In Advent and on holidays, the start intro shows a scene of its own.</p>
       </div>
       <figure class="fenster">
         <div class="fensterleiste" aria-hidden="true"><i></i><i></i><i></i></div>
-        <video class="film film-breit" muted loop playsinline preload="none" width="2448" height="1464" poster="assets/media/aussehen-breit-poster.webp" data-ruhebild="assets/media/aussehen-breit-nah.webp" aria-label="Recording: the whole terminal, then a zoom into Agent Tree. The Look menu redraws the tree in three styles and two color schemes">
+        <video class="film film-breit" muted loop playsinline preload="none" width="2448" height="1464" poster="assets/media/aussehen-breit-poster.webp" data-ruhebild="assets/media/aussehen-breit-nah.webp" aria-label="Recording: the whole terminal, then a zoom into Agent Tree. The Look menu redraws the tree in three styles">
           <source src="assets/media/aussehen-breit.mp4" type="video/mp4">
         </video>
-        <video class="film film-hoch" muted loop playsinline preload="none" width="1188" height="1440" poster="assets/media/aussehen-hoch-poster.webp" aria-label="Recording: the whole terminal, then Agent Tree alone. The Look menu redraws the tree in three styles and two color schemes">
+        <video class="film film-hoch" muted loop playsinline preload="none" width="1188" height="1440" poster="assets/media/aussehen-hoch-poster.webp" aria-label="Recording: the whole terminal, then Agent Tree alone. The Look menu redraws the tree in three styles">
           <source src="assets/media/aussehen-hoch.mp4" type="video/mp4">
         </video>
       </figure>
