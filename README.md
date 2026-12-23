@@ -22,6 +22,9 @@
   <a href="https://github.com/hamzafer/claude-code-mods"><img src="https://img.shields.io/badge/listed_on-Claude%20Code%20Mods-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Claude Code Mods"></a>
   <a href="https://github.com/jamesmurdza/awesome-ai-devtools"><img src="https://img.shields.io/badge/listed_on-Awesome%20AI%20Devtools-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Awesome AI Devtools"></a>
   <a href="https://github.com/rohitg00/awesome-claude-code-toolkit"><img src="https://img.shields.io/badge/listed_on-Awesome%20Claude%20Code%20Toolkit-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on Awesome Claude Code Toolkit"></a>
+  <a href="https://claudemods.app/mods/agent-tree"><img src="https://img.shields.io/badge/listed_on-claudemods.app-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on claudemods.app"></a>
+  <a href="https://mods4claude.com/mods/mikegt4-agent-tree"><img src="https://img.shields.io/badge/listed_on-mods4claude.com-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on mods4claude.com"></a>
+  <a href="https://mods.aidojo.si/"><img src="https://img.shields.io/badge/listed_on-mods.aidojo.si-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="listed on mods.aidojo.si"></a>
   <a href="https://toolindex.org/"><img src="https://img.shields.io/badge/listed_on-ToolIndex-3d3a38?style=for-the-badge&amp;labelColor=1f2328" alt="Listed in ToolIndex"></a>
 </p>
 
