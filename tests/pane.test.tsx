@@ -924,11 +924,34 @@ describe('Agent Tree', () => {
     expect(seen.storeSets.some(set => set.key === 'seenVersion')).toBe(false)
   })
 
-  test('die gezeichnete Karte merkt die Version', de, async ($, on) => {
-    const { seen } = await introStart($, on, { seenVersion: '0.7.7' })
+  test('wird die Leiste erst später geöffnet, steht die Karte fertig da', introOn, async ($, on) => {
+    const { clock } = await introStart($, on, { seenVersion: '0.7.28' }, new Date(2026, 11, 23, 8).getTime())
+    await startSession($)
+    await clock.advance(60_000)
+    const ui = await $.ui.mount(pane(90))
+    const card = await screen(ui)
+    expect(card).toContain(`AGENT TREE ${VERSION}`)
+    expect(card).toContain('━'.repeat(20))
+    await ui.press({ key: 'notice:skip' })
+    await ui.redraw()
+    expect(await screen(ui)).toMatch(/Sitzungsprotokoll/)
+    await ui.unmount()
+  })
+
+  test('ein Fenster mit älterer Fassung dreht die gemerkte Version nicht zurück', de, async ($, on) => {
+    const { seen } = await introStart($, on, { seenVersion: '99.0.0' })
     await startSession($)
     expect(seen.storeSets.some(set => set.key === 'seenVersion')).toBe(false)
+  })
+
+  test('erst OK merkt die Version', de, async ($, on) => {
+    const { clock, seen } = await introStart($, on, { seenVersion: '0.7.7' })
+    await startSession($)
     const ui = await $.ui.mount(pane(90))
+    await clock.advance(20_000)
+    await ui.redraw()
+    expect(seen.storeSets.some(set => set.key === 'seenVersion')).toBe(false)
+    await ui.press({ key: 'notice:skip' })
     expect(seen.storeSets).toContainEqual({ key: 'seenVersion', value: VERSION })
     await ui.unmount()
   })
@@ -962,16 +985,63 @@ describe('Agent Tree', () => {
     await ui.unmount()
   })
 
-  test('Tippen beendet die Karte', de, async ($, on) => {
-    await introStart($, on, { seenVersion: '0.7.7' })
+  const typing = ($: Engine, on: On) => {
     on('prompt.edit', (_$, e) => ({ text: e.text.slice(0, e.start) + e.inputText + e.text.slice(e.end), cursor: e.start + e.inputText.length }))
+    const host = $.prompt as unknown as { edit: (input: unknown) => Promise<unknown> }
+    return (inputText: string) => host.edit({ origin: { kind: 'composer' }, text: '', cursor: 0, start: 0, end: 0, inputText })
+  }
+
+  test('nach dem Festtags-Intro kommt die Karte', introOn, async ($, on) => {
+    const { clock } = await introStart($, on, { seenVersion: '0.7.28' }, new Date(2026, 11, 23, 8).getTime())
     await startSession($)
     const ui = await $.ui.mount(pane(90))
+    await clock.advance(9100)
+    await ui.redraw()
     expect(await screen(ui)).toContain(`AGENT TREE ${VERSION}`)
-    const host = $.prompt as unknown as { edit: (input: unknown) => Promise<unknown> }
-    await host.edit({ origin: { kind: 'composer' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'h' })
+    await ui.unmount()
+  })
+
+  test('wer schon im Festtags-Intro tippt, sieht die Karte trotzdem, bis OK gedrückt wird', introOn, async ($, on) => {
+    const { clock, seen } = await introStart($, on, { seenVersion: '0.7.28' }, new Date(2026, 11, 23, 8).getTime())
+    const type = typing($, on)
+    await startSession($)
+    const ui = await $.ui.mount(pane(90))
+    await clock.advance(3000)
+    await ui.redraw()
+    for (const key of ['h', 'a', 'l', 'l', 'o']) {
+      await type(key)
+      await clock.advance(120)
+      await ui.redraw()
+    }
+    expect(await screen(ui)).toContain(`AGENT TREE ${VERSION}`)
+    await clock.advance(20_000)
+    await type('!')
+    await ui.redraw()
+    expect(await screen(ui)).toContain(`AGENT TREE ${VERSION}`)
+    expect(seen.storeSets.some(set => set.key === 'seenVersion')).toBe(false)
+    await ui.press({ key: 'notice:skip' })
     await ui.redraw()
     expect(await screen(ui)).toMatch(/Sitzungsprotokoll/)
+    expect(seen.storeSets).toContainEqual({ key: 'seenVersion', value: VERSION })
+    await ui.unmount()
+  })
+
+  test('eingebettet, ohne Klicks, schließt Tippen die Karte erst nach 5 s', de, async ($, on) => {
+    const { clock, seen } = await introStart($, on, { seenVersion: '0.7.7' })
+    const type = typing($, on)
+    await startSession($)
+    const base = pane(90)
+    const ui = await $.ui.mount({ ...base, props: { ...base.props, placement: 'inline' } } as never)
+    await clock.advance(4000)
+    await type('h')
+    await ui.redraw()
+    expect(await screen(ui)).toContain(`AGENT TREE ${VERSION}`)
+    expect(seen.storeSets.some(set => set.key === 'seenVersion')).toBe(false)
+    await clock.advance(1500)
+    await type('a')
+    await ui.redraw()
+    expect(await screen(ui)).toMatch(/Sitzungsprotokoll/)
+    expect(seen.storeSets).toContainEqual({ key: 'seenVersion', value: VERSION })
     await ui.unmount()
   })
 

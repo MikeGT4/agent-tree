@@ -8,6 +8,6 @@ Local plugin storage keeps settings, update state, a star-hint count and, for th
 
 ## Hooks
 
-They act only on your actions in the pane: model or effort picks, stops, messages to agents (noted in the transcript), `/fast` and `/model`. Typing only ends the intro or update card.
+They act only on your actions in the pane: model or effort picks, stops, messages to agents (noted in the transcript), `/fast` and `/model`. Typing only ends the intro or an embedded update card.
 
 Questions: github.com/MikeGT4/agent-tree/issues

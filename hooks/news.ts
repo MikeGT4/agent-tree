@@ -2,7 +2,7 @@
 import { isNewer } from './update.ts'
 import type { Lang } from './words.ts'
 
-export const VERSION = '0.8.0'
+export const VERSION = '0.8.1'
 export const SEEN_VERSION_KEY = 'seenVersion'
 export const NOTICE_LINES = 3
 
@@ -90,6 +90,10 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
   '0.8.0': {
     de: ['Prompt-Cache und Auto-Compact im Blick, c verdichtet sofort', 'Berater-Knopf weg: Claude Code schaltet den Berater am 5.1.2027 ab', 'Fenster mit ! wartet auf dich; neue Stile Rund, Doppelt, Schatten'],
     en: ['Prompt cache and auto-compact in view, c compacts right away', 'Advisor button gone: Claude Code turns it off on January 5, 2027', 'A ! marks a waiting terminal; new styles Round, Double, Shadow'],
+  },
+  '0.8.1': {
+    de: ['Diese Karte bleibt jetzt bis OK, auch wenn du im Festtags-Intro tippst', 'Seit 0.8.0: Prompt-Cache und Auto-Compact im Blick, c verdichtet sofort', 'Seit 0.8.0: Berater-Knopf weg, Claude Code schaltet ihn am 5.1.2027 ab'],
+    en: ['This card now waits for OK, even if you type during a festive intro', 'Since 0.8.0: prompt cache and auto-compact in view, c compacts right away', 'Since 0.8.0: advisor button gone, Claude Code turns it off January 5, 2027'],
   },
 }
 

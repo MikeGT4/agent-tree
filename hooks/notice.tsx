@@ -9,6 +9,7 @@ import type { Words } from './words.ts'
 type NoticeUi = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
 
 export const NOTICE_GROW_MS = 450
+export const NOTICE_READ_MS = 5000
 const CARD_MAX = 46
 
 export function arrowLength(span: number, ms: number, animate: boolean): number {

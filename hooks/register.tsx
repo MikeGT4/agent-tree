@@ -7,7 +7,7 @@ import { INTRO_MS } from './logo.ts'
 import { HOLIDAY_MS, holidayAt, newYearOf } from './holiday.ts'
 import type { Holiday } from './holiday.ts'
 import { drawIntro } from './intro.tsx'
-import { NOTICE_GROW_MS, drawNotice } from './notice.tsx'
+import { NOTICE_GROW_MS, NOTICE_READ_MS, drawNotice } from './notice.tsx'
 import { SEEN_VERSION_KEY, VERSION, noticeFor } from './news.ts'
 import type { UpdateNotice } from './news.ts'
 import { introInfo } from './intro-model.ts'
@@ -180,6 +180,7 @@ let noticeTicker: Timer | undefined
 let noticeOpenedAt: number | undefined
 let noticeStartedAt: number | undefined
 let noticeRun = 0
+let noticeDocked = false
 let animate = true
 let lang: Lang = 'en'
 let stoppingIds = new Set<string>()
@@ -439,14 +440,18 @@ async function prepareNotice($: EngineInterface): Promise<void> {
   const updated = await $.store.get(UPDATE_KEY).catch(() => undefined)
   const starred = await $.store.get(STAR_KEY).catch(() => undefined)
   newsCard = noticeFor(seen, VERSION, updated !== undefined || starred !== undefined, lang)
-  if (!newsCard && seen !== VERSION) await $.store.set(SEEN_VERSION_KEY, VERSION).catch(() => undefined)
+  const seenNewer = typeof seen === 'string' && isNewer(seen, VERSION)
+  if (!newsCard && seen !== VERSION && !seenNewer) await $.store.set(SEEN_VERSION_KEY, VERSION).catch(() => undefined)
 }
 
 async function noticeTick($: EngineInterface, run: number): Promise<void> {
   const now = await clock($)
   if (run !== noticeRun) return
   if (noticeStartedAt === undefined) {
-    if (now - (noticeOpenedAt ?? now) >= INTRO_WAIT_MS) await endNotice($)
+    if (now - (noticeOpenedAt ?? now) >= INTRO_WAIT_MS) {
+      noticeTicker?.cancel()
+      noticeTicker = undefined
+    }
     return
   }
   await update($, introBeat, n => (n + 1) % 1_000_000)
@@ -464,6 +469,18 @@ async function endNotice($: EngineInterface): Promise<void> {
   noticeTicker = undefined
   noticeRun++
   await update($, introBeat, n => (n + 1) % 1_000_000)
+}
+
+async function confirmNotice($: EngineInterface): Promise<void> {
+  if (!noticeShowing) return
+  await endNotice($)
+  await $.store.set(SEEN_VERSION_KEY, VERSION).catch(() => undefined)
+}
+
+async function typedOverNotice($: EngineInterface): Promise<void> {
+  if (noticeDocked || noticeStartedAt === undefined) return
+  const now = await clock($)
+  if (noticeStartedAt !== undefined && now - noticeStartedAt >= NOTICE_READ_MS) await confirmNotice($)
 }
 
 function paneColumns(value: unknown): number {
@@ -1775,11 +1792,9 @@ export const register: Register = (on, options) => {
       if (intro) return intro
     }
     if (noticeShowing && newsCard && app !== 'glance') {
-      if (noticeStartedAt === undefined) {
-        noticeStartedAt = now
-        await $.store.set(SEEN_VERSION_KEY, VERSION).catch(() => undefined)
-      }
-      const card = drawNotice({ Box, Text, Button } as never, e.props.bodyColumns, newsCard, now - noticeStartedAt, { palette: PALETTES[look.colors], animate, words: wordsFor(lang) }, () => void endNotice($).catch(() => undefined))
+      noticeStartedAt ??= noticeTicker ? now : now - NOTICE_GROW_MS
+      noticeDocked = e.props.placement !== 'inline'
+      const card = drawNotice({ Box, Text, Button } as never, e.props.bodyColumns, newsCard, now - noticeStartedAt, { palette: PALETTES[look.colors], animate, words: wordsFor(lang) }, () => void confirmNotice($).catch(() => undefined))
       return app && hasMono ? <Box mono>{card}</Box> : card
     }
     const treeLook = {
@@ -1818,7 +1833,7 @@ export const register: Register = (on, options) => {
       return { element: e.element }
     }
     if (e.element.startsWith('notice:skip')) {
-      await endNotice($).catch(() => undefined)
+      await confirmNotice($).catch(() => undefined)
       return { element: e.element }
     }
     return pressKey(actionsFor($), e.element) ? { element: e.element } : next(e)
@@ -1827,7 +1842,7 @@ export const register: Register = (on, options) => {
   on('prompt.edit', async ($, e, next) => {
     const result = await next(e)
     if (introTicker) void endIntro($).catch(() => undefined)
-    else if (noticeShowing) void endNotice($).catch(() => undefined)
+    else if (noticeShowing) void typedOverNotice($).catch(() => undefined)
     return result
   })
 }
