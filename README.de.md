@@ -39,6 +39,12 @@ Laufende Unteragenten stoppen und korrigieren, Modell und Denkstufe wechseln, au
 
 **Zurück aus der Pause?** Claude Code hält dein Gespräch in einem Prompt-Cache, im Abo eine Stunde, sonst meist fünf Minuten. Danach liest deine nächste Nachricht den ganzen Kontext neu ein, und das kostet Tokens und Zeit. Agent Tree zählt die restlichen Minuten herunter, damit du vorher noch schreiben oder verdichten kannst.
 
+**Hat der Agent es wirklich getan?** Ein fertiger Agent zeigt seine geänderten Dateien und den letzten Testlauf. Für eine nur behauptete Änderung, rote Tests oder eine fehlende Datei gibt es ein ⚠, und „Nachhaken“ schickt ihn zurück an die Arbeit.
+
+**Wer feststeckt, fragt dich zuerst:** bevor derselbe Aufruf zum vierten Mal hintereinander scheitert oder sobald ein Agent die Kostengrenze erreicht, die du unter `m` setzt.
+
+Fragt ein Agent oder wartet etwas fünf Minuten, bekommst du in iTerm2, Ghostty und Kitty eine Meldung. In anderen Terminals stellst du unter `/config` „Local notifications“ auf `terminal_bell`.
+
 Du siehst, welches Terminal auf dich wartet, und bis zu 64 Agenten auf einen Blick. Kurz vor Auto-Compact zeigt die Leiste, wie viele Tokens noch bleiben; ein Klick verdichtet sofort. Ab zehn Agenten werden die Kästen zu einer Liste mit Aufgabe und Kontext, bei genug Breite auch mit dem laufenden Schritt.
 
 Warum fehlt der Berater-Knopf? Claude Code schaltet den Berater am 5. Januar 2027 selbst ab. Laut seiner Dokumentation ist es inzwischen darauf ausgelegt, ohne Berater zu arbeiten, und empfiehlt stattdessen ein einziges starkes Modell. Das wählst du weiterhin direkt in der Leiste.
@@ -63,7 +69,7 @@ Danach Claude Code starten, die Leiste öffnet sich.
 
 In einer Sitzung: `/plugin install agent-tree --marketplace MikeGT4/agent-tree`
 
-Braucht Claude Code 2.1.326+ (Prompt-Cache und Wartemarke: 2.1.333+), getestet mit 2.1.355.
+Braucht Claude Code 2.1.326+ (Prompt-Cache und Wartemarke: 2.1.333+), getestet mit 2.1.358.
 
 ## Tasten
 
@@ -73,7 +79,7 @@ Braucht Claude Code 2.1.326+ (Prompt-Cache und Wartemarke: 2.1.333+), getestet m
 | `Tab`, `Enter` | zum nächsten Kasten oder Knopf, öffnen |
 | `s` | gewählten Unteragenten stoppen |
 | `e` | Modell und Denkstufe der Hauptsitzung |
-| `m` | Modell und Denkstufe für neue Unteragenten |
+| `m` | Modell und Denkstufe für neue Unteragenten, Kostengrenze je Agent |
 | `0` bis `5` | Modell oder Denkstufe im offenen Menü wählen |
 | `a` | Aussehen ändern: acht Stile, vier Farbschemata |
 | `c` | Kontext jetzt verdichten, sichtbar kurz vor Auto-Compact oder wenn ein großer Prompt-Cache abläuft |
@@ -96,9 +102,11 @@ Die Maus geht auch: Klick auf einen Kasten, dann kannst du über seine Knöpfe d
 - Ein Agent, den du stoppst, ruft kein Werkzeug mehr auf. Er gibt einen kurzen Bericht zurück, das ist der einzige Werkzeugaufruf, den Agent Tree hinzufügt.
 - Will ein Agent fertig melden, während deine Nachricht noch wartet, wird er einmal angehalten und liest sie zuerst.
 - Eine Änderung an einer Datei, die die Hauptsitzung oder ein anderer laufender Agent schon geändert hat, wird einmal mit einem Hinweis angehalten. Das gilt auch für die Hauptsitzung.
-- Nachrichten, die du an Agenten schickst, werden im Transkript vermerkt.
+- Nachrichten, die du an Agenten schickst, auch über „Nachhaken“, werden im Transkript vermerkt.
+- Ein Aufruf, der gerade dreimal hintereinander gescheitert ist oder über deiner Kostengrenze liegt, wartet auf deine Antwort. Wegklicken heißt weiter. Agenten in Workflows haben keine Kostengrenze.
+- Agent Tree sieht nach, ob die bearbeiteten Dateien eines fertigen Agenten da sind. Änderungen durch Shell-Befehle zählt es nicht.
 - Agent Tree gibt nie einen Werkzeugaufruf für dich frei.
 
-[Anleitung](docs/GUIDE.de.md) · [PDF](https://github.com/MikeGT4/agent-tree/releases/download/v0.8.0/agent-tree-anleitung.pdf)
+[Anleitung](docs/GUIDE.de.md) · [PDF](https://github.com/MikeGT4/agent-tree/releases/download/v0.9.0/agent-tree-anleitung.pdf)
 
 MIT, © 2026 Mike Pollow, [Digitalroots](https://www.digitalroots.de/leistungen/software/agent-tree/)

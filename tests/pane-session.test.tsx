@@ -3,7 +3,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { DEFAULT_LOOK, LOOK_OPTIONS, PALETTES } from '../hooks/looks.ts'
-import { VERSION } from '../hooks/news.ts'
+import { NEWS, VERSION } from '../hooks/news.ts'
 import { de, engine, oneAgent, pane, screen, startSession, steer, step } from './pane-kit.ts'
 
 describe('Fast Mode per Knopf', () => {
@@ -134,7 +134,7 @@ describe('Fast Mode per Knopf', () => {
     await ui.redraw()
     const text = await screen(ui)
     expect(text).toContain(`Zuletzt neu, Stand ${VERSION}`)
-    expect(text).toContain('Prompt-Cache und Auto-Compact im Blick')
+    expect(text).toContain(NEWS[VERSION]?.de[0] ?? 'fehlt')
     expect(text).toContain('„CODE MODE“ im Titel: die Sitzung läuft im Code Mode.')
     await ui.unmount()
   })

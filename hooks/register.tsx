@@ -135,7 +135,7 @@ import { drawTree, pressKey, statusText } from './view.tsx'
 import type { TreeActions } from './view.tsx'
 import { REMIND_MINUTES, callMark, failureNoted, isLoop, limitFrom, overLimit, reminderDue } from './brake.ts'
 import type { FailureRun } from './brake.ts'
-import { claimsChange, hasFailed, isReading, isTestRun, proofOf, shellChanges, testOutcome } from './proof.ts'
+import { claimsChange, hasFailed, leavesFiles, isTestRun, proofOf, shellChanges, testOutcome } from './proof.ts'
 import { familyOr, lookChoice, lookOptionLabel, resolveLang, wordsFor } from './words.ts'
 import type { Lang } from './words.ts'
 
@@ -157,6 +157,7 @@ const EFFORT_KEY = 'effort'
 const MAIN_EFFORT_KEY = 'mainEffort'
 const LOG_FILTER_KEY = 'logFilter'
 const COST_LIMIT_KEY = 'costLimit'
+const BELL_HINT_KEY = 'bellHint'
 const QUESTIONS_KEPT = 150
 const QUESTION_LIMIT = 20000
 const INLINE_ROWS = 40
@@ -234,12 +235,13 @@ const askedWindows: Set<string> = new Set()
 const droppedNotes: Set<string> = new Set()
 const toldPeers: Set<string> = new Set()
 const limitSamples: Map<string, LimitSample[]> = new Map()
-const touched: Map<string, Set<string>> = new Map()
+const touched: Map<string, Map<string, string>> = new Map()
 const failing: Map<string, FailureRun> = new Map()
 const granted: Map<string, number> = new Map()
 const handedTexts: Map<string, string> = new Map()
 const toldQuiet: Set<string> = new Set()
-let isAsking = false
+const asking: Set<string> = new Set()
+const nudged: Map<string, number> = new Map()
 let hasUser = false
 let brakesLoops = true
 let remindMinutes = REMIND_MINUTES
@@ -320,8 +322,8 @@ async function clashHold($: EngineInterface, who: string, path: string): Promise
 async function touchedNoted($: EngineInterface, agentId: string, files: readonly string[], deleted: readonly string[] = []): Promise<void> {
   if (!files.length && !deleted.length) return
   const cwd = await $.session.cwd().catch(() => '')
-  const own = touched.get(agentId) ?? new Set<string>()
-  for (const file of files) own.add(resolvedPath(file, cwd))
+  const own: Map<string, string> = touched.get(agentId) ?? new Map()
+  for (const file of files) own.set(resolvedPath(file, cwd), /^(?:[\\/]|[A-Za-z]:)/.test(file) ? file : resolvedPath(file, cwd))
   for (const file of deleted) own.delete(resolvedPath(file, cwd))
   touched.set(agentId, own)
   const now = await clock($)
@@ -336,12 +338,13 @@ function callFailed(kind: string, input: Record<string, unknown>, answer: unknow
 async function shellNoted($: EngineInterface, agentId: string, command: string, answer: unknown): Promise<number> {
   const { files, deleted, blind } = shellChanges(answer)
   await touchedNoted($, agentId, files, deleted)
-  if (blind && !isReading(command) && !isTestRun(command)) await change($, s => blindNoted(s, agentId))
+  const seenAt = await clock($)
+  if (blind && !leavesFiles(command)) await change($, s => blindNoted(s, agentId, seenAt))
   if (!isTestRun(command)) return files.length
   const { isError, text, result } = answer as { isError?: boolean; text?: unknown; result?: { backgroundTaskId?: string } }
   const outcome = testOutcome(command, { isError: isError === true, output: typeof text === 'string' ? text : '', background: result?.backgroundTaskId !== undefined })
   const now = await clock($)
-  if (outcome) await change($, s => testNoted(s, agentId, outcome, now))
+  await change($, s => testNoted(s, agentId, outcome, now))
   return files.length
 }
 
@@ -350,7 +353,7 @@ async function proofTaken($: EngineInterface, agentId: string, answer: string | 
   if (node?.status !== 'done') return
   const missing: string[] = []
   if (!node.blind) {
-    for (const file of [...(touched.get(agentId) ?? [])].slice(-DISK_CHECKS)) {
+    for (const file of [...(touched.get(agentId)?.values() ?? [])].slice(-DISK_CHECKS)) {
       if ((await $.fs.exists(file).catch(() => true)) === false) missing.push(fileNameOf({ file_path: file }) ?? file)
     }
   }
@@ -362,8 +365,9 @@ async function proofTaken($: EngineInterface, agentId: string, answer: string | 
 async function nudgeAgent($: EngineInterface, agentId: string): Promise<void> {
   const node = (await latest($)).agents.find(n => n.id === agentId)
   const proof = node ? proofOf(node) : undefined
-  if (proof?.kind !== 'warn') return
-  await sayTo($, agentId, wordsFor(lang).nudge[proof.why]((node?.missing ?? []).join(', ')))
+  if (!node || proof?.kind !== 'warn' || nudged.get(agentId) === node.endedAt) return
+  nudged.set(agentId, node.endedAt ?? 0)
+  await sayTo($, agentId, wordsFor(lang).nudge[proof.why]((node.missing ?? []).join(', ')))
 }
 
 async function chooseCostLimit($: EngineInterface, usd: number | undefined): Promise<void> {
@@ -377,32 +381,37 @@ async function notifyUser($: EngineInterface, text: string): Promise<void> {
   if (remindMinutes <= 0) return
   const sent = await $.ui.notify(text, { title: TITLE })
   if (sent.isSent) return
-  if (sent.reason === 'no-channel' && !isToldNoChannel) {
-    isToldNoChannel = true
-    $.ui.toast(wordsFor(lang).notifyNone, { timeoutMs: 8000 })
-  } else $.ui.toast(text)
+  $.ui.toast(text)
+  if (sent.reason !== 'no-channel' || isToldNoChannel) return
+  isToldNoChannel = true
+  if ((await $.store.get(BELL_HINT_KEY).catch(() => true)) === true) return
+  await saveSetting($, BELL_HINT_KEY, true)
+  $.ui.toast(wordsFor(lang).notifyNone, { timeoutMs: 12000, place: 'bar' })
 }
 
 async function remindUser($: EngineInterface): Promise<void> {
   if (!selfPeer) return
   const w = wordsFor(lang)
   const now = await clock($)
-  if (selfWaits && reminderDue(waitsSince, now, remindMinutes, isReminded)) {
+  if (selfWaits && !asking.size && reminderDue(waitsSince, now, remindMinutes, isReminded)) {
     isReminded = true
     await notifyUser($, w.notifyWaits(selfPeer.folder, w.waitsFor[selfWaits], remindMinutes))
   }
+  const still: string[] = []
   for (const n of (await latest($)).agents) {
     const quiet = quietFor(n, now)
     if (quiet === undefined) toldQuiet.delete(n.id)
     else if (reminderDue(now - quiet, now, remindMinutes, toldQuiet.has(n.id))) {
       toldQuiet.add(n.id)
-      await notifyUser($, w.notifyQuiet(selfPeer.folder, n.description, remindMinutes))
+      still.push(n.description)
     }
   }
+  if (still.length) await notifyUser($, w.notifyQuiet(selfPeer.folder, still, remindMinutes))
 }
 
 async function brakeHold($: EngineInterface, agentId: string, sign: string): Promise<string | undefined> {
-  if (!hasUser || isAsking || stoppingIds.has(agentId)) return undefined
+  if (!hasUser || stoppingIds.has(agentId)) return undefined
+  if (asking.has(agentId)) return wordsFor(lang).brakeRetry
   const isStuck = brakesLoops && isLoop(failing.get(agentId), sign)
   const limit = choicesOf(await latest($)).costLimit
   if (!isStuck && limit === undefined) return undefined
@@ -410,24 +419,28 @@ async function brakeHold($: EngineInterface, agentId: string, sign: string): Pro
   const node = (await latest($)).agents.find(n => n.id === agentId)
   if (!node) return undefined
   const isCostly = overLimit(node.costUsd, limit, granted.get(agentId))
-  if (isAsking || (!isStuck && !isCostly)) return undefined
-  isAsking = true
+  if (!isStuck && !isCostly) return undefined
+  if (asking.has(agentId)) return wordsFor(lang).brakeRetry
+  asking.add(agentId)
   const w = wordsFor(lang)
   const name = `${typeLabel(node.type)} · ${node.description}`
   let answer = w.brakeGoOn
   try {
-    await change($, s => brakeNoted(s, agentId, isStuck ? 'loop' : 'cost'))
+    const askedAt = await clock($)
+    await change($, s => brakeNoted(s, agentId, isStuck ? 'loop' : 'cost', askedAt))
     void notifyUser($, isStuck ? w.notifyLoop(name) : w.notifyCost(name)).catch(() => undefined)
     answer = await $.ui.ask(isStuck ? w.brakeLoop(name, failing.get(agentId)?.count ?? 0) : w.brakeCost(name, w.cost(node.costUsd ?? 0)), { options: [w.brakeGoOn, w.brakeStop], header: TITLE })
   } catch {
     answer = w.brakeGoOn
   } finally {
-    isAsking = false
-    await change($, s => brakeNoted(s, agentId, undefined)).catch(() => undefined)
+    asking.delete(agentId)
+    const answeredAt = await clock($)
+    await change($, s => brakeNoted(s, agentId, undefined, answeredAt)).catch(() => undefined)
   }
   failing.delete(agentId)
   if (isCostly && limit !== undefined) granted.set(agentId, (node.costUsd ?? 0) + limit)
-  if (answer === w.brakeGoOn) return undefined
+  if (stoppingIds.has(agentId)) return w.stopAnswer(node.toolCount)
+  if (answer === w.brakeGoOn || answer.trim() === '') return undefined
   if (answer !== w.brakeStop) return w.brakeSaid(answer)
   await forget($, agentId)
   const now = await clock($)
@@ -1462,12 +1475,7 @@ export const register: Register = (on, options) => {
     standing.clear()
     changers.clear()
     cautioned.clear()
-    touched.clear()
-    failing.clear()
-    granted.clear()
-    handedTexts.clear()
-    toldQuiet.clear()
-    isAsking = false
+    asking.clear()
     hasUser = e.isInteractive !== false
     const result = await next(e)
     codeMode = codeModeOf(await toolNames($)) || (await latest($).catch(() => undefined))?.codeMode === true
@@ -1769,7 +1777,7 @@ export const register: Register = (on, options) => {
     const held = path ? await clashHold($, agentId, path).catch(() => undefined) : undefined
     if (held) return { deny: held }
     const sign = callMark(input)
-    const paused = await brakeHold($, agentId, sign).catch(() => undefined)
+    const paused = String(e.tool) === HANDBACK ? undefined : await brakeHold($, agentId, sign).catch(() => undefined)
     if (paused) return { deny: paused }
     if (String(e.tool) === HANDBACK && typeof input.message === 'string') handedTexts.set(agentId, input.message)
     const label = toolLabel(String(e.tool), input)
@@ -1784,9 +1792,12 @@ export const register: Register = (on, options) => {
     await noted
     const toolEndedAt = await clock($)
     await change($, s => toolEnded(s, agentId, toolEndedAt)).catch(() => undefined)
-    const shellCount = kind === 'run' ? await shellNoted($, agentId, String(input.command ?? ''), result).catch(() => 0) : 0
-    if (kind === 'agent' || String(e.tool) === CODE_TOOL || (String(e.tool).startsWith('mcp__') && !String(e.tool).startsWith('mcp__agent-tree__'))) await change($, s => blindNoted(s, agentId)).catch(() => undefined)
-    const run = failureNoted(failing.get(agentId), sign, { failed: callFailed(kind, input, result), changed: shellCount > 0 || (kind === 'change' && succeeded(result)) })
+    const command = String(input.command ?? '')
+    const shellCount = kind === 'run' ? await shellNoted($, agentId, command, result).catch(() => 0) : 0
+    const isOpaque = kind === 'agent' || String(e.tool) === CODE_TOOL || (String(e.tool).startsWith('mcp__') && !String(e.tool).startsWith('mcp__agent-tree__'))
+    if (isOpaque) await change($, s => blindNoted(s, agentId, toolEndedAt)).catch(() => undefined)
+    const mayHaveChanged = shellCount > 0 || isOpaque || (kind === 'run' && !leavesFiles(command)) || (kind === 'change' && succeeded(result))
+    const run = failureNoted(failing.get(agentId), sign, { failed: callFailed(kind, input, result), changed: mayHaveChanged })
     if (run) failing.set(agentId, run)
     else failing.delete(agentId)
     if (succeeded(result)) {
@@ -1813,6 +1824,7 @@ export const register: Register = (on, options) => {
       const endedWell = done.agents.find(n => n.id === ended)?.status === 'done'
       return stopKeptForWake(done, ended, outran && endedWell, now)
     }).catch(() => undefined)
+    if (e.agentId) failing.delete(e.agentId)
     if (e.agentId) await proofTaken($, e.agentId, e.answer).catch(() => undefined)
     if (e.agentId && after) await settleUnread($, after, e.agentId, now, stopAsked).catch(() => undefined)
     if (e.agentId && (await read($, reportTexts).catch(() => undefined))?.[e.agentId]) await loadReport($, e.agentId).catch(() => undefined)

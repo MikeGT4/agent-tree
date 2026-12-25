@@ -38,10 +38,10 @@ export type StepInput = {
   contextTokens?: number
 }
 
-const READ_ONLY_TYPES = new Set(['Explore', 'Plan'])
+const READ_ONLY_TYPES = /explore|plan|review|audit|research|search|explain|analy|check|guide|leser|reader/i
 
 function unproven(n: AgentTreeNode): AgentTreeNode {
-  const { claims: _claims, missing: _missing, isCut: _isCut, braked: _braked, ...rest } = n
+  const { claims: _claims, missing: _missing, isCut: _isCut, braked: _braked, toolSince: _since, openCalls: _open, ...rest } = n
   return rest
 }
 
@@ -53,20 +53,20 @@ export function changesCounted(s: AgentTreeState, agentId: string, count: number
   return withAgent(s, agentId, n => ({ ...n, changedCount: count, changedAt: now }))
 }
 
-export function testNoted(s: AgentTreeState, agentId: string, outcome: 'ok' | 'failed', now: number): AgentTreeState {
+export function testNoted(s: AgentTreeState, agentId: string, outcome: 'ok' | 'failed' | undefined, now: number): AgentTreeState {
   return withAgent(s, agentId, n => ({ ...n, tested: outcome, testedAt: now }))
 }
 
-export function blindNoted(s: AgentTreeState, agentId: string): AgentTreeState {
-  return findAgent(s, agentId)?.blind ? s : withAgent(s, agentId, n => ({ ...n, blind: true }))
+export function blindNoted(s: AgentTreeState, agentId: string, now: number): AgentTreeState {
+  return withAgent(s, agentId, n => ({ ...n, blind: true, changedAt: now }))
 }
 
 export function cutNoted(s: AgentTreeState, agentId: string, isCut: boolean): AgentTreeState {
   return (findAgent(s, agentId)?.isCut === true) === isCut ? s : withAgent(s, agentId, n => ({ ...n, isCut }))
 }
 
-export function brakeNoted(s: AgentTreeState, agentId: string, why: 'cost' | 'loop' | undefined): AgentTreeState {
-  return withAgent(s, agentId, n => ({ ...n, braked: why }))
+export function brakeNoted(s: AgentTreeState, agentId: string, why: 'cost' | 'loop' | undefined, now: number): AgentTreeState {
+  return withAgent(s, agentId, n => ({ ...n, braked: why, activeAt: now }))
 }
 
 export function proofSettled(s: AgentTreeState, agentId: string, found: { claims: boolean; missing: string[] }): AgentTreeState {
@@ -769,7 +769,7 @@ export function spawned(s: AgentTreeState, input: SpawnInput, now: number): Agen
     status: orphan?.status ?? 'running',
     startedAt: orphan ? Math.min(now, orphan.at) : now,
     endedAt: orphan?.at,
-    ...(!READ_ONLY_TYPES.has(input.agentType) && asksForChange(input.prompt) ? { wantsChange: true } : {}),
+    ...(!READ_ONLY_TYPES.test(input.agentType) && asksForChange(input.prompt) ? { wantsChange: true } : {}),
     answerTokens: orphan?.answerTokens,
     answer: orphan?.answer,
     toolCount: 0,
@@ -805,6 +805,7 @@ const TOOL_KINDS: Record<string, ToolKind> = {
   Grep: 'search',
   Glob: 'search',
   Bash: 'run',
+  PowerShell: 'run',
   WebFetch: 'web',
   WebSearch: 'web',
   Agent: 'agent',
@@ -1317,20 +1318,21 @@ export function lifeSigns(s: AgentTreeState, list: readonly { id: string; tokenC
 }
 
 export function toolStarted(s: AgentTreeState, agentId: string, now: number): AgentTreeState {
-  return findAgent(s, agentId) ? withAgent(s, agentId, n => ({ ...n, activeAt: now, toolSince: now })) : s
+  return findAgent(s, agentId) ? withAgent(s, agentId, n => ({ ...n, activeAt: now, toolSince: n.toolSince ?? now, openCalls: (n.openCalls ?? 0) + 1 })) : s
 }
 
 export function toolEnded(s: AgentTreeState, agentId: string, now: number): AgentTreeState {
   if (!findAgent(s, agentId)) return s
   return withAgent(s, agentId, n => {
-    const { toolSince: _since, ...rest } = n
+    if ((n.openCalls ?? 0) > 1) return { ...n, activeAt: now, openCalls: (n.openCalls ?? 0) - 1 }
+    const { toolSince: _since, openCalls: _open, ...rest } = n
     return { ...rest, activeAt: now }
   })
 }
 
 export function quietFor(n: AgentTreeNode, now: number): number | undefined {
   if (n.status !== 'running' || n.toolSince !== undefined) return undefined
-  if (n.waiting) return undefined
+  if (n.waiting || n.braked) return undefined
   const quiet = now - (n.activeAt ?? n.startedAt)
   return quiet >= QUIET_MS ? quiet : undefined
 }

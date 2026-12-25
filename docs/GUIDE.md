@@ -10,7 +10,7 @@ Main session: model, effort, context, cost.
 
 One box per sub-agent: task, current step, context (yellow from 70%, red from 85%).
 
-⚠: warns before two agents edit one file.
+⚠: two agents edit one file, or a doubtful result.
 
 ## What you can do
 
@@ -42,5 +42,5 @@ Help: keys, signs, commands, news.
 
 ## New
 
-New: prompt cache time, c compacts, ! marks a waiting terminal.
+New: finished agents show changed files and tests; on ⚠, Follow up. Stuck agents ask you first. m: cost limit.
 

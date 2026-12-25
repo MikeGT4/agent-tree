@@ -10,7 +10,7 @@ Hauptsitzung: Modell, Denkstufe, Kontext, Kosten.
 
 Kasten je Unteragent: Aufgabe, aktueller Schritt, Kontext (gelb ab 70 %, rot ab 85 %).
 
-⚠: Warnung, bevor zwei Agenten dieselbe Datei ändern.
+⚠: Zwei Agenten bearbeiten eine Datei, oder ein Ergebnis braucht deinen Blick.
 
 ## Was du tun kannst
 
@@ -42,5 +42,5 @@ Hilfe: Tasten, Zeichen, Befehle, Neues.
 
 ## Neu
 
-Neu: Restzeit des Prompt-Caches, c verdichtet, ! am Reiter Fenster: eins wartet.
+Neu: Fertige Agenten zeigen Dateien und Tests, bei ⚠ hilft „Nachhaken“. Wer feststeckt, fragt dich. m: Kostengrenze.
 

@@ -684,6 +684,7 @@ export function drawHelp(ui: Ui, o: HelpInput) {
   return (
     <Box key="help-view" flexDirection="column" width={o.width}>
       {section('help-keys', o.w.helpKeys, [...helpItems(o.w, o.s.main.fast !== undefined), o.w.helpCompact])}
+      {section('help-control', o.w.helpControl, o.w.helpControlLines)}
       {o.docked ? section('help-size', o.w.helpSize, o.w.helpSizeLines) : null}
       {section('help-version', `${o.w.helpVersion} ${VERSION}`, [...newsBetween(undefined, VERSION, o.lang), o.w.helpCodeMode])}
       {section('help-glyphs', o.w.helpGlyphs, glyphLines)}

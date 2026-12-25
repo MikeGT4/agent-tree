@@ -1776,7 +1776,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     showCache,
     limits: partShown(appearance, 'limits') ? limits.map(l => ({ key: l.kind, label: w.limitKind(l.kind), percent: l.percent, color: limitColor(palette, l.percent) })) : [],
     waiting,
-    about: (n: AgentTreeNode) => ({ parent: parentOf(s, n), mark: `${correctionGlyph(s, n.id)}${clashShown(s, n.id) ? '⚠' : ''}`, isStopping: n.status === 'running' && (s.stopping ?? []).includes(n.id), ...(stepOf(n) ? { step: stepOf(n) ?? '' } : {}) }),
+    about: (n: AgentTreeNode) => ({ parent: parentOf(s, n), mark: `${correctionGlyph(s, n.id)}${clashShown(s, n.id) || proofOf(n)?.kind === 'warn' ? '⚠' : ''}`, isStopping: n.status === 'running' && (s.stopping ?? []).includes(n.id), ...(stepOf(n) ? { step: stepOf(n) ?? '' } : {}), ...(proofOf(n) ? { proof: { text: proofLong(n, proofOf(n) as Proof, w), isWarning: proofOf(n)?.kind === 'warn' } } : {}) }),
     ...(actions ? { select: (id: string) => actions.select(id), pickMain: () => actions.pick(MAIN) } : {}),
     controls: [pickNew, lookButton, fastButton].filter(Boolean),
     ...(look.compacting ? { compactNote: w.compactBusy } : due ? { compactNote: dueText, ...(actions && !s.main.active ? { compact: () => actions.compact() } : {}) } : {}),

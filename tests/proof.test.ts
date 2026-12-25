@@ -1,7 +1,7 @@
 // © 2026 Mike Pollow, Digitalroots. MIT-Lizenz.
 import { describe, expect, test } from 'claude-code/testing'
 
-import { asksForChange, claimsChange, hasFailed, isReading, isTestRun, proofOf, shellChanges, testOutcome } from '../hooks/proof.ts'
+import { asksForChange, claimsChange, hasFailed, isReading, isTestRun, leavesFiles, proofOf, shellChanges, shownExit, testOutcome } from '../hooks/proof.ts'
 import type { AgentTreeNode } from '../types'
 
 const node = (over: Partial<AgentTreeNode> = {}): AgentTreeNode => ({
@@ -83,4 +83,55 @@ describe('Beleg', () => {
   test('Datei fehlt auf der Platte', () => expect(proofOf(node({ changedCount: 2, missing: ['a.ts'] }))).toEqual({ kind: 'warn', why: 'missing', files: 2 }))
   test('abgeschnittene Antwort', () => expect(proofOf(node({ changedCount: 1, isCut: true }))).toEqual({ kind: 'warn', why: 'cut', files: 1 }))
   test('gestoppte Agenten bekommen keine Warnung', () => expect(proofOf(node({ status: 'stopped', isCut: true }))).toBe(undefined))
+})
+
+describe('Fehlalarme aus der Gegenprüfung', () => {
+  test('Prüfaufträge verlangen keine Änderung', () => {
+    for (const task of ['Review the fix in auth.ts for bugs.', 'Prüfe die Änderung in auth.ts und schreibe einen Bericht.', 'Go through the imports and list what to remove. No edits.', 'Write a summary of auth.ts.', 'Erstelle eine Übersicht der Module.']) expect(asksForChange(task)).toBe(false)
+    for (const task of ['Fix the login in auth.ts', 'Write tests/login.test.ts with 4 tests.', 'Behebe den Fehler in auth.ts', 'Schreibe einen Test für auth.ts']) expect(asksForChange(task)).toBe(true)
+  })
+  test('nur was der Agent von sich selbst sagt, ist eine Behauptung', () => {
+    for (const answer of ['The fix in auth.ts is implemented correctly.', 'In auth.ts wurde die Prüfung entfernt.', 'auth.ts was updated last week.']) expect(claimsChange(answer)).toBe(false)
+    for (const answer of ['I fixed auth.ts.', 'I have also updated auth.ts.', 'Ich habe die Prüfung in auth.ts angepasst.', 'In auth.ts habe ich die Prüfung ergänzt.']) expect(claimsChange(answer)).toBe(true)
+  })
+  test('Ändern und Testen in einem Befehl hinterlässt Dateien', () => {
+    expect(leavesFiles('sed -i s/a/b/ auth.ts && npm test')).toBe(false)
+    expect(leavesFiles('npm test -- tmp.test.ts; rm tmp.test.ts')).toBe(false)
+    expect(leavesFiles('Set-Content auth.ts "x"')).toBe(false)
+    expect(leavesFiles('cd app && npm test 2>&1 | tail -5; echo "EXIT=$?"')).toBe(true)
+  })
+  test('ohne Pipe entscheidet der Exit-Code, nicht der Text', () => {
+    const run = (command: string, output: string, isError = false) => testOutcome(command, { isError, output })
+    expect(run('npm test', '✓ locks the account after 3 failed attempts\n12 passed')).toBe('ok')
+    expect(run('npm test', 'Failed to load source map x.map')).toBe('ok')
+    expect(run('npm test', '1 failed', true)).toBe('failed')
+    expect(run('npm test && npm run lint', '12 passed\nlint: 3 problems', true)).toBe('ok')
+    expect(run('npm ci && npm test', 'npm ERR! network', true)).toBe(undefined)
+  })
+  test('hinter einer Pipe zählt die Zusammenfassung', () => {
+    const run = (output: string, command = 'npm test 2>&1 | tail -5') => testOutcome(command, { isError: false, output })
+    expect(run('# pass 12\n# fail 0')).toBe('ok')
+    expect(run('# pass 11\n# fail 1')).toBe('failed')
+    expect(run('✓ locks the account after 3 failed attempts\n12 passed')).toBe('ok')
+    expect(run('Tests:       1 failed, 4 passed, 5 total')).toBe('failed')
+    expect(run('[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0\n[INFO] BUILD SUCCESS', 'mvn test | tail -4')).toBe('ok')
+    expect(run('[ERROR] Tests run: 5, Failures: 1, Errors: 0', 'mvn test | tail -4')).toBe('failed')
+    expect(run('BUILD SUCCESSFUL in 3s', './gradlew test | tail -3')).toBe('ok')
+    expect(run('5 tests completed, 1 failed\nBUILD FAILED in 3s', './gradlew test | tail -3')).toBe('failed')
+    expect(run('Ran 3 tests in 0.001s\n\nOK', 'python3 -m unittest 2>&1 | tail -3')).toBe('ok')
+    expect(run('FAILED (failures=1)', 'python3 -m unittest 2>&1 | tail -3')).toBe('failed')
+    expect(run('irgendwas')).toBe(undefined)
+    expect(run('# fail 1\nEXIT=0', 'npm test 2>&1 | tail -5; echo "EXIT=$?"')).toBe('failed')
+  })
+  test('weitere Testläufe werden erkannt', () => {
+    for (const command of ['node --test', 'node --experimental-strip-types --test tests/', './run_tests.sh', 'bash scripts/test.sh']) expect(isTestRun(command)).toBe(true)
+    expect(isTestRun('node server.js')).toBe(false)
+  })
+  test('nur der selbst ausgegebene Exit-Code zählt, Warten ist kein Scheitern', () => {
+    expect(hasFailed('curl -s -w "status: %{http_code}\\n" localhost; echo $?', { isError: false, output: 'status: 200\n0' })).toBe(false)
+    expect(hasFailed('python3 migrate.py; echo "EXIT=$?"', { isError: false, output: 'boom\nEXIT=1' })).toBe(true)
+    expect(hasFailed('make build; rc=$?; echo "rc $rc"', { isError: false, output: 'rc 2' })).toBe(true)
+    expect(hasFailed('grep -q ready server.log; echo "EXIT=$?"', { isError: false, output: 'EXIT=1' })).toBe(false)
+    expect(hasFailed('sleep 5; curl -sf localhost:3000', { isError: true, output: '' })).toBe(false)
+  })
 })

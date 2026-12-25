@@ -1058,7 +1058,7 @@ describe('Tipps 0.7.12', () => {
   })
 
   test('nach dem letzten Tipp beginnt die Reihe von vorn', tips, async ($, on) => {
-    engine(on, [], {}, { tip: 8 })
+    engine(on, [], {}, { tip: wordsFor('de').tips.length })
     await startSession($)
     const ui = await $.ui.mount(pane(90))
     expect(await helpText(ui)).toBe('Tipp: Im Verlauf › anklicken: deine Frage oder der Bericht')

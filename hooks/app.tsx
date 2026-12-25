@@ -39,7 +39,7 @@ export type AppInput = {
   waiting: readonly Peer[]
   compactNote?: string
   compact?: () => void
-  about: (n: AgentTreeNode) => { parent?: string; mark: string; isStopping: boolean; step?: string }
+  about: (n: AgentTreeNode) => { parent?: string; mark: string; isStopping: boolean; step?: string; proof?: { text: string; isWarning: boolean } }
   select?: (id: string) => void
   pickMain?: () => void
   controls: readonly RenderChildren[]
@@ -130,7 +130,7 @@ function agentCard(ui: Ui, o: AppInput, n: AgentTreeNode, roomy: boolean) {
   const tone = toneOf(o.palette, n.status)
   const quiet = quietFor(n, o.now) !== undefined
   const select = o.select
-  const { parent, mark, isStopping, step } = o.about(n)
+  const { parent, mark, isStopping, step, proof } = o.about(n)
   const state = isStopping ? o.w.stopping : o.w.status[n.status]
   const notes = [isStopping ? o.w.stopping : '', parent ? `↳ ${o.w.under} ${parent}` : '', running ? modelLabel(n.model) : '', running && step ? step : ''].filter(Boolean).join(' · ')
   const title = (
@@ -158,6 +158,7 @@ function agentCard(ui: Ui, o: AppInput, n: AgentTreeNode, roomy: boolean) {
         </Box>
       </Box>
       {roomy && running && share !== undefined ? level(ui, `app-level:${n.id}`, share, shareTone(o.palette, share)) : null}
+      {proof && (roomy || proof.isWarning) ? <Text key={`app-proof:${n.id}`} size="footnote" color={proof.isWarning ? o.palette.warn : 'inactive'} wrap="truncate-end">{proof.text}</Text> : null}
       {(roomy || isStopping) && notes ? <Text key={`app-notes:${n.id}`} size="footnote" color="inactive" wrap="truncate-end">{notes}</Text> : null}
     </Box>
   )

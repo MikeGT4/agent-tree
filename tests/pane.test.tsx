@@ -5,7 +5,7 @@ import type { On } from 'claude-code'
 
 import { PALETTES } from '../hooks/looks.ts'
 import { LOGO_COLORS, LOGO_EMPTY, LOGO_FLASH } from '../hooks/logo.ts'
-import { VERSION } from '../hooks/news.ts'
+import { NEWS, VERSION } from '../hooks/news.ts'
 import { agents, de, engine, has, oneAgent, pane, sayCommand, screen, startSession, steer, step } from './pane-kit.ts'
 import type { Appended } from './pane-kit.ts'
 
@@ -629,7 +629,7 @@ describe('Agent Tree', () => {
     expect(card).toContain(`AGENT TREE ${VERSION}`)
     expect(card).toMatch(/wurde aktualisiert/)
     expect(card).toMatch(/0\.7\.7 /)
-    expect(card).toMatch(/Prompt-Cache und Auto-Compact im Blick/)
+    expect(card).toContain(NEWS[VERSION]?.de[0] ?? 'fehlt')
     expect(card).not.toMatch(/Verlauf: Klick zeigt deine Frage oder den Bericht/)
     expect(card).not.toMatch(/Läuft im Code Mode/)
     expect(card).not.toMatch(/Sitzungsprotokoll/)
@@ -649,7 +649,7 @@ describe('Agent Tree', () => {
     const ui = await $.ui.mount(pane(90))
     const card = await screen(ui)
     expect(card).toContain(`AGENT TREE ${VERSION}`)
-    expect(card).toMatch(/Prompt-Cache und Auto-Compact im Blick/)
+    expect(card).toContain(NEWS[VERSION]?.de[0] ?? 'fehlt')
     expect(card).not.toMatch(/Läuft im Code Mode/)
     await ui.press({ key: 'notice:skip' })
     await ui.redraw()

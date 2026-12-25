@@ -179,6 +179,86 @@ describe('Bremse', () => {
   })
 })
 
+describe('Gegenprüfung 0.9', () => {
+  const spawn = ($: Engine, description: string) => $.agent.spawn({ description, prompt: 'Fix auth.ts', subagentType: 'general-purpose', background: false, fork: false } as never)
+  const call = ($: Engine, agentId: string, input: Record<string, unknown>) => $.tool.call({ agentId, ...input } as never) as Promise<{ deny?: string }>
+
+  test('der fertige Bericht wird an der Kostengrenze nicht aufgehalten', de, async ($, on) => {
+    const { questionsAsked } = engine(on, spending(() => 9), { asked: () => 'Stoppen' }, { costLimit: 5 })
+    await startSession($)
+    await worker($)
+    expect((await call($, 'sub-1', { tool: 'SubagentHandback', message: 'fertig' })).deny).toBe(undefined)
+    expect(questionsAsked.length).toBe(0)
+  })
+
+  test('eine offene Frage bremst auch die übrigen Agenten, jeden mit eigener Frage', de, async ($, on) => {
+    const replies: ((answer: string) => void)[] = []
+    const costly = ['sub-1', 'sub-2'].map(id => ({ id, type: 'general-purpose', description: id, status: 'running', cost: { usd: 50 } }))
+    const { questionsAsked, tree } = engine(on, costly, { asked: () => new Promise<string>(resolve => replies.push(resolve)) }, { costLimit: 1 })
+    await startSession($)
+    await spawn($, 'eins')
+    await spawn($, 'zwei')
+    const ids = tree().agents.map(n => n.id)
+    expect(ids.length).toBe(2)
+    const first = call($, ids[0] ?? '', { tool: 'Bash', command: 'ls' })
+    while (replies.length < 1) await Promise.resolve()
+    expect((await call($, ids[0] ?? '', { tool: 'Bash', command: 'ls -a' })).deny?.includes('fragt gerade')).toBe(true)
+    const second = call($, ids[1] ?? '', { tool: 'Bash', command: 'ls' })
+    while (replies.length < 2) await Promise.resolve()
+    for (const reply of replies) reply('Weiter')
+    expect((await first).deny).toBe(undefined)
+    expect((await second).deny).toBe(undefined)
+    expect(questionsAsked.length).toBe(2)
+  })
+
+  test('Reparieren über die Shell zwischen den Testläufen ist keine Schleife', de, async ($, on) => {
+    const { questionsAsked } = engine(on, [], { answers: e => (e.tool === 'Bash' && String(e.command) === 'npm test' ? failed : undefined), asked: () => 'Weiter' })
+    await startSession($)
+    await worker($)
+    for (let i = 0; i < 5; i++) {
+      await shell($, 'npm test')
+      await shell($, `sed -i s/a/b${i}/ auth.ts`)
+    }
+    expect(questionsAsked.length).toBe(0)
+  })
+
+  test('Dateien und Zusage überstehen /clear', de, async ($, on) => {
+    const { questionsAsked, tree } = engine(on, spending(() => 2.1), { asked: () => 'Weiter' }, { costLimit: 2 })
+    await startSession($)
+    await worker($)
+    for (const file of ['/p/a.ts', '/p/b.ts', '/p/c.ts']) await edit($, file)
+    expect(questionsAsked.length).toBe(1)
+    await startSession($)
+    await worker($)
+    await edit($, '/p/d.ts')
+    expect(questionsAsked.length).toBe(1)
+    expect(tree().agents[0]?.changedCount).toBe(4)
+  })
+
+  test('Nachhaken schickt bei doppeltem Klick nur eine Nachricht', de, async ($, on) => {
+    const { sent } = engine(on)
+    await startSession($)
+    await worker($)
+    await finish($, 'I fixed the redirect in auth.ts.')
+    const ui = await $.ui.mount(pane(80) as never)
+    await ui.press({ key: 'select:sub-1' } as never)
+    await steer(ui as never, 'nudge:sub-1')
+    await ui.press({ key: 'nudge:sub-1' } as never).catch(() => undefined)
+    expect(sent.length).toBe(1)
+  })
+
+  test('ein unklarer Testlauf nimmt altes Rot zurück', de, async ($, on) => {
+    const { tree } = engine(on, [], { answers: e => (e.tool === 'Bash' && String(e.command) === 'npm test' ? failed : undefined) })
+    await startSession($)
+    await worker($)
+    await shell($, 'npm test')
+    expect(tree().agents[0]?.tested).toBe('failed')
+    await edit($)
+    await shell($, 'npm test 2>&1 | tail -5')
+    expect(tree().agents[0]?.tested).toBe(undefined)
+  })
+})
+
 describe('Systemmeldung', () => {
   test('meldet einmal, wenn die Sitzung fünf Minuten auf dich wartet', de, async ($, on) => {
     const clock = mock.clock(on, { now: 1_000_000 })

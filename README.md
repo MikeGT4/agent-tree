@@ -39,6 +39,12 @@ Stop and correct running sub-agents, switch model and effort for them and the ma
 
 **Back from a break?** Claude Code keeps your conversation in a prompt cache, for one hour on a subscription and usually five minutes otherwise. Once that time is up, your next message reads the whole context again, which costs tokens and time. Agent Tree counts down the minutes left, so you can send that message or compact before the cache is gone.
 
+**Did the agent really do it?** A finished agent shows its changed files and last test run. Claims without a change, failed tests or a missing file get a ⚠, and Follow up sends it back.
+
+**Stuck agents ask you first:** before the same call fails a fourth time, or once an agent reaches the cost limit you set under `m`.
+
+A notification tells you when an agent asks or something has waited five minutes. It needs iTerm2, Ghostty, Kitty or the `terminal_bell` setting in `/config`.
+
 See which terminal waits for you, and up to 64 agents at a glance. Close to auto-compact, the pane shows how many tokens are left; one click compacts now. From ten agents on, the boxes turn into a list with task and context, plus the current step where there is room.
 
 Why is the advisor button gone? Claude Code itself turns the advisor off on January 5, 2027. According to its documentation it has been optimized to run without one and recommends a single strong model instead, which you still choose right in the pane.
@@ -63,7 +69,7 @@ Then start Claude Code; the pane opens.
 
 Inside a session: `/plugin install agent-tree --marketplace MikeGT4/agent-tree`
 
-Needs Claude Code 2.1.326+ (prompt cache and waiting mark: 2.1.333+), tested with 2.1.355.
+Needs Claude Code 2.1.326+ (prompt cache and waiting mark: 2.1.333+), tested with 2.1.358.
 
 ## Keys
 
@@ -73,7 +79,7 @@ Needs Claude Code 2.1.326+ (prompt cache and waiting mark: 2.1.333+), tested wit
 | `Tab`, `Enter` | Go to the next box or button, open it |
 | `s` | Stop the selected sub-agent |
 | `e` | Model and effort of the main session |
-| `m` | Model and effort for new sub-agents |
+| `m` | Model and effort for new sub-agents, cost limit per agent |
 | `0` to `5` | Choose a model or effort level in the open menu |
 | `a` | Change the look: eight styles, four color schemes |
 | `c` | Compact the context now, shown close to auto-compact or when a large prompt cache is about to expire |
@@ -93,12 +99,14 @@ The mouse works too: click a box, and its buttons let you stop the agent, write 
 **What its hooks change**
 
 - The main session gets the effort you picked, and agents get your model and effort. A model named in the call for a new agent wins.
-- An agent you stop makes no more tool calls. It hands back a short report, the only tool call Agent Tree adds.
+- An agent you stop makes no more tool calls. It hands back a short report, the only tool call Agent Tree makes for it.
 - An agent that wants to finish while your message is still waiting is held back once, so it reads the message first.
 - An edit to a file that the main session or another running agent has already changed is held back once, with a note about it. This also applies to the main session.
-- Messages you send to agents are noted in the transcript.
+- Messages you send to agents, Follow up included, are noted in the transcript.
+- A call that has just failed three times in a row, or one past your cost limit, waits for your answer. Closing the question means keep going. Workflow agents have no limit.
+- Agent Tree checks whether a finished agent's edited files exist. It cannot count shell changes.
 - Agent Tree never approves a tool call for you.
 
-[Guide](docs/GUIDE.md) · [PDF](https://github.com/MikeGT4/agent-tree/releases/download/v0.8.0/agent-tree-guide.pdf)
+[Guide](docs/GUIDE.md) · [PDF](https://github.com/MikeGT4/agent-tree/releases/download/v0.9.0/agent-tree-guide.pdf)
 
 MIT, © 2026 Mike Pollow, [Digitalroots](https://www.digitalroots.de/en/leistungen/software/agent-tree/)

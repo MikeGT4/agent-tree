@@ -34,6 +34,7 @@ export type AgentTreeNode = {
   costUsd?: number
   activeAt?: number
   toolSince?: number
+  openCalls?: number
   lastTokenCount?: number
   waiting?: boolean
   window?: number

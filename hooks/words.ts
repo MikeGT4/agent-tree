@@ -121,6 +121,8 @@ export type Words = {
   helpKeys: string
   helpFast: string
   helpCompact: string
+  helpControl: string
+  helpControlLines: readonly string[]
   helpSize: string
   helpSizeLines: readonly string[]
   helpGlyphs: string
@@ -213,9 +215,10 @@ export type Words = {
   brakeGoOn: string
   brakeStop: string
   brakeSaid: (text: string) => string
+  brakeRetry: string
   notifyLoop: (name: string) => string
   notifyCost: (name: string) => string
-  notifyQuiet: (folder: string, name: string, minutes: number) => string
+  notifyQuiet: (folder: string, names: readonly string[], minutes: number) => string
   notifyWaits: (folder: string, reason: string, minutes: number) => string
   writeButton: string
   detailsButton: string
@@ -401,6 +404,8 @@ export const WORDS: Record<Lang, Words> = {
       'Tipp: a öffnet das Aussehen: acht Stile, vier Farbschemata',
       'Tipp: Prompt-Cache: so lange bleibt deine nächste Frage günstig',
       'Tipp: ! am Reiter Fenster: ein anderes Terminal wartet auf dich',
+      'Tipp: ⚠ an einem fertigen Agenten? Anklicken, dann „Nachhaken“',
+      'Tipp: m hat eine Kostengrenze: dann fragt Agent Tree nach',
       'Tipp: Reiter ? zeigt alle Tasten',
     ],
     tabs: { tree: 'Baum', reports: 'Berichte', files: 'Dateien', log: 'Verlauf', usage: 'Kosten', terminals: 'Fenster', help: '?' },
@@ -408,6 +413,8 @@ export const WORDS: Record<Lang, Words> = {
     helpKeys: 'Tasten',
     helpFast: 'f: Fast Mode',
     helpCompact: 'c: Kontext verdichten, sobald die Zeile dazu erscheint',
+    helpControl: 'Aufpassen',
+    helpControlLines: ['Fertige Agenten zeigen geänderte Dateien und den letzten Testlauf. Bei ⚠ hilft „Nachhaken“.', 'Vor dem vierten gleichen Fehlschlag fragt Agent Tree nach, ebenso an der Kostengrenze unter m.', 'Systemmeldung bei jeder Rückfrage und nach fünf Minuten Warten oder Stille, Minuten in den Optionen.'],
     helpSize: 'Größe',
     helpSizeLines: ['Linke Kante der Leiste mit der Maus ziehen: breiter oder schmaler.', 'Die Breite bleibt für neue Sitzungen.'],
     helpGlyphs: 'Zeichen',
@@ -512,7 +519,7 @@ export const WORDS: Record<Lang, Words> = {
     },
     nudgeButton: 'Nachhaken',
     nudge: {
-      empty: () => 'Du hast eine Änderung gemeldet, aber in diesem Lauf wurde keine Datei geändert. Sieh nach und hole die Änderung nach oder sag klar, was offen ist.',
+      empty: () => 'Du hast eine Änderung gemeldet, aber in diesem Lauf wurde keine Datei geändert. Sieh nach: Gehört die Änderung zu deinem Auftrag und fehlt sie, hole sie nach. Sonst berichtige deinen Bericht.',
       red: () => 'Dein letzter Testlauf ist fehlgeschlagen. Behebe die Ursache und lass die Tests noch einmal laufen, oder sag klar, was offen ist.',
       missing: names => `Diese Dateien hast du als geschrieben gemeldet, sie liegen aber nicht auf der Platte: ${names}. Sieh nach und schreibe sie noch einmal.`,
       cut: () => 'Dein Bericht wurde abgeschnitten. Fasse das Ergebnis kurz zusammen.',
@@ -529,7 +536,8 @@ export const WORDS: Record<Lang, Words> = {
     brakeSaid: text => `Der Nutzer hat dich angehalten und sagt: ${text}`,
     notifyLoop: name => `${name} steckt fest und wartet auf dich`,
     notifyCost: name => `${name} hat die Kostengrenze erreicht`,
-    notifyQuiet: (folder, name, minutes) => `${folder}: ${name} ist seit ${minutes} min still`,
+    brakeRetry: 'Agent Tree fragt gerade den Nutzer, ob du weiterarbeiten sollst. Wiederhole diesen Aufruf gleich noch einmal.',
+    notifyQuiet: (folder, names, minutes) => `${folder}: ${names.length === 1 ? `${names[0]} ist` : `${names.length} Agenten sind`} seit ${minutes} min still`,
     notifyWaits: (folder, reason, minutes) => `${folder} ${reason}, seit ${minutes} min`,
     writeButton: 'Schreiben',
     detailsButton: 'Details',
@@ -719,6 +727,8 @@ export const WORDS: Record<Lang, Words> = {
       'Tip: a opens the look: eight styles, four color schemes',
       'Tip: prompt cache: how long your next question stays cheap',
       'Tip: ! on the Terminals tab: another terminal waits for you',
+      'Tip: ⚠ on a finished agent? Click it, then Follow up',
+      'Tip: m has a cost limit; Agent Tree asks you there',
       'Tip: the ? tab lists every key',
     ],
     tabs: { tree: 'Tree', reports: 'Reports', files: 'Files', log: 'Log', usage: 'Cost', terminals: 'Terminals', help: '?' },
@@ -726,6 +736,8 @@ export const WORDS: Record<Lang, Words> = {
     helpKeys: 'Keys',
     helpFast: 'f: fast mode',
     helpCompact: 'c: compact the context, once its line appears',
+    helpControl: 'Watching over agents',
+    helpControlLines: ['Finished agents show their changed files and the last test run. On ⚠, use Follow up.', 'Agent Tree asks before the same call fails a fourth time, and at the cost limit under m.', 'System notification for every question and after five minutes of waiting or silence, minutes in the options.'],
     helpSize: 'Size',
     helpSizeLines: ['Drag the left edge of the pane with the mouse: wider or narrower.', 'The width is kept for new sessions.'],
     helpGlyphs: 'Signs',
@@ -829,7 +841,7 @@ export const WORDS: Record<Lang, Words> = {
     },
     nudgeButton: 'Follow up',
     nudge: {
-      empty: () => 'You reported a change, but no file was changed in this run. Check it and make the change now, or say plainly what is still open.',
+      empty: () => 'You reported a change, but no file was changed in this run. Check it: if the change is part of your task and missing, make it now. Otherwise correct your report.',
       red: () => 'Your last test run failed. Fix the cause and run the tests again, or say plainly what is still open.',
       missing: names => `You reported these files as written, but they are not on disk: ${names}. Check and write them again.`,
       cut: () => 'Your report was cut off. Summarize the result briefly.',
@@ -846,7 +858,8 @@ export const WORDS: Record<Lang, Words> = {
     brakeSaid: text => `The user paused you and says: ${text}`,
     notifyLoop: name => `${name} is stuck and waits for you`,
     notifyCost: name => `${name} reached the cost limit`,
-    notifyQuiet: (folder, name, minutes) => `${folder}: ${name} has been quiet for ${minutes} min`,
+    brakeRetry: 'Agent Tree is asking the user whether you should go on. Repeat this call in a moment.',
+    notifyQuiet: (folder, names, minutes) => `${folder}: ${names.length === 1 ? `${names[0]} has` : `${names.length} agents have`} been quiet for ${minutes} min`,
     notifyWaits: (folder, reason, minutes) => `${folder} ${reason}, for ${minutes} min`,
     writeButton: 'Write',
     detailsButton: 'Details',
