@@ -55,7 +55,7 @@ Wahlweise gibt Claude Code einfache Aufgaben an dein [lokales Modell](docs/LOCAL
 
 ![Demo: Ein Agent gibt mit roten Tests ab, Nachhaken, Tests grün](https://github.com/MikeGT4/agent-tree/releases/download/v1.0.0/agent-tree-demo.gif)
 
-https://github.com/user-attachments/assets/37d59bbc-dfed-406f-85db-a2080dbf9085
+https://github.com/user-attachments/assets/43e6f9ac-db3c-425e-90cf-9b78d5d109cb
 
 ## Installation
 
