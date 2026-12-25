@@ -53,9 +53,9 @@ Tabs: ganzer Bericht jedes Agenten, Dateien, Verlauf, Kosten, andere Terminals.
 
 Wahlweise gibt Claude Code einfache Aufgaben an dein [lokales Modell](docs/LOCAL.de.md) (Ollama, LM Studio) und spart Tokens.
 
-![Demo: Agenten als Baum, Stopp, Reiter Terminals](https://github.com/MikeGT4/agent-tree/releases/download/v0.8.0/agent-tree-demo.gif)
+![Demo: Ein Agent gibt mit roten Tests ab, Nachhaken, Tests grün](https://github.com/MikeGT4/agent-tree/releases/download/v1.0.0/agent-tree-demo.gif)
 
-https://github.com/user-attachments/assets/b1e21e45-14a7-4597-9be1-91063d19d8fa
+https://github.com/user-attachments/assets/37d59bbc-dfed-406f-85db-a2080dbf9085
 
 ## Installation
 
@@ -107,6 +107,6 @@ Die Maus geht auch: Klick auf einen Kasten, dann kannst du über seine Knöpfe d
 - Agent Tree sieht nach, ob die bearbeiteten Dateien eines fertigen Agenten da sind. Änderungen durch Shell-Befehle zählt es nicht.
 - Agent Tree gibt nie einen Werkzeugaufruf für dich frei.
 
-[Anleitung](docs/GUIDE.de.md) · [PDF](https://github.com/MikeGT4/agent-tree/releases/download/v0.9.0/agent-tree-anleitung.pdf)
+[Anleitung](docs/GUIDE.de.md) · [PDF](https://github.com/MikeGT4/agent-tree/releases/download/v1.0.0/agent-tree-anleitung.pdf)
 
 MIT, © 2026 Mike Pollow, [Digitalroots](https://www.digitalroots.de/leistungen/software/agent-tree/)

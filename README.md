@@ -53,9 +53,9 @@ Tabs: full reports, files, log, cost, terminals.
 
 Optional: Claude Code hands simple tasks to your [local model](docs/LOCAL.md) (Ollama, LM Studio) and saves tokens.
 
-![Demo: live agent tree, stop, Terminals tab](https://github.com/MikeGT4/agent-tree/releases/download/v0.8.0/agent-tree-demo.gif)
+![Demo: an agent hands back with failed tests, Follow up, tests pass](https://github.com/MikeGT4/agent-tree/releases/download/v1.0.0/agent-tree-demo.gif)
 
-https://github.com/user-attachments/assets/7abbfafa-0316-44ba-918e-83868250015e
+https://github.com/user-attachments/assets/b367a5d9-35c0-42f7-af2e-beeab4d40e3a
 
 ## Install
 
@@ -107,6 +107,6 @@ The mouse works too: click a box, and its buttons let you stop the agent, write 
 - Agent Tree checks whether a finished agent's edited files exist. It cannot count shell changes.
 - Agent Tree never approves a tool call for you.
 
-[Guide](docs/GUIDE.md) · [PDF](https://github.com/MikeGT4/agent-tree/releases/download/v0.9.0/agent-tree-guide.pdf)
+[Guide](docs/GUIDE.md) · [PDF](https://github.com/MikeGT4/agent-tree/releases/download/v1.0.0/agent-tree-guide.pdf)
 
 MIT, © 2026 Mike Pollow, [Digitalroots](https://www.digitalroots.de/en/leistungen/software/agent-tree/)

@@ -2,7 +2,7 @@
 import { isNewer } from './update.ts'
 import type { Lang } from './words.ts'
 
-export const VERSION = '0.9.0'
+export const VERSION = '1.0.0'
 export const SEEN_VERSION_KEY = 'seenVersion'
 export const NOTICE_LINES = 3
 
@@ -102,6 +102,10 @@ export const NEWS: Readonly<Record<string, Readonly<Record<Lang, readonly string
   '0.9.0': {
     de: ['Fertige Agenten zeigen Dateien und Tests, bei ⚠ hilft „Nachhaken“', 'Steckt ein Agent fest, fragt Agent Tree dich', 'Kostengrenze je Agent unter m'],
     en: ['Finished agents show files and tests; on ⚠, press Follow up', 'A stuck agent makes Agent Tree ask you', 'Cost limit per agent under m'],
+  },
+  '1.0.0': {
+    de: ['Fertige Agenten belegen ihre Arbeit, bei ⚠ hilft „Nachhaken“', 'Steckt ein Agent fest, fragt Agent Tree dich', 'Kostengrenze je Agent unter m'],
+    en: ['Finished agents prove their work; on ⚠, press Follow up', 'A stuck agent makes Agent Tree ask you', 'Cost limit per agent under m'],
   },
 }
 
