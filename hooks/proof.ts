@@ -59,8 +59,8 @@ export function shownExit(command: string, output: string): number | undefined {
   const holders = new Set(['?', 'PIPESTATUS[0]', ...[...command.matchAll(/\b(\w+)=\$\?/g)].map(found => found[1] ?? '')])
   const label = [...command.matchAll(ECHOED)].filter(found => holders.has(found[2] ?? '')).at(-1)?.[1]
   if (label === undefined) return undefined
-  const lead = label.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const last = [...output.matchAll(new RegExp(`^.*?${lead}\\s*(\\d{1,3})\\s*$`, 'gm'))].at(-1)?.[1]
+  const lead = label.trim().replace(/[^\w\s]/g, '\\$&')
+  const last = [...output.matchAll(new RegExp('^.*?' + lead + '\\s*(\\d{1,3})\\s*$', 'gm'))].at(-1)?.[1]
   return last === undefined ? undefined : Number(last)
 }
 
