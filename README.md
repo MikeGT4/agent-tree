@@ -55,7 +55,7 @@ Optional: Claude Code hands simple tasks to your [local model](docs/LOCAL.md) (O
 
 ![Demo: an agent hands back with failed tests, Follow up, tests pass](https://github.com/MikeGT4/agent-tree/releases/download/v1.0.0/agent-tree-demo.gif)
 
-https://github.com/user-attachments/assets/b367a5d9-35c0-42f7-af2e-beeab4d40e3a
+https://github.com/user-attachments/assets/1944edd2-1098-4a1b-bc9b-048c35bb7781
 
 ## Install
 
