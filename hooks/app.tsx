@@ -3,7 +3,7 @@ import type { Elements, RenderChildren } from 'claude-code'
 
 import type { AgentTreeNode, AgentTreeState, AgentTreeStatus } from '../types'
 import type { Palette } from './looks.ts'
-import { cacheCause, cacheState, contextLevel, contextPercent, counts, fmtShortDuration, fmtTokens, modelLabel, quietFor, typeLabel, windowOf } from './model.ts'
+import { cacheCause, cacheState, contextLevel, contextPercent, counts, fmtShortDuration, fmtAmount, modelLabel, quietFor, typeLabel, windowOf } from './model.ts'
 import type { Peer } from './peers.ts'
 import type { TabName } from './tabs.tsx'
 import type { Words } from './words.ts'
@@ -54,26 +54,26 @@ function shareTone(palette: Palette, percent: number | undefined): string {
   return level === 'alert' ? palette.failed : level === 'warn' ? palette.warn : palette.agent
 }
 
-function level(ui: Ui, key: string, percent: number, color: string) {
+function level(ui: Ui, slot: string, percent: number, color: string) {
   const { Box } = ui
   const filled = Math.round(Math.min(100, Math.max(0, percent)))
   return (
-    <Box key={key} width="100%" height={LEVEL_HEIGHT} backgroundColor={CARD_BORDER}>
-      {filled > 0 ? <Box key={`${key}:fill`} width={`${filled}%`} height={LEVEL_HEIGHT} backgroundColor={color} /> : null}
+    <Box key={slot} width="100%" height={LEVEL_HEIGHT} backgroundColor={CARD_BORDER}>
+      {filled > 0 ? <Box key={`${slot}:fill`} width={`${filled}%`} height={LEVEL_HEIGHT} backgroundColor={color} /> : null}
     </Box>
   )
 }
 
-function measure(ui: Ui, key: string, label: string, value: string, percent: number, color: string, note = '') {
+function measure(ui: Ui, slot: string, label: string, value: string, percent: number, color: string, note = '') {
   const { Box, Text } = ui
   return (
-    <Box key={key} flexDirection="column" width="100%">
-      <Box key={`${key}:head`} flexDirection="row" justifyContent="space-between" columnGap={1}>
+    <Box key={slot} flexDirection="column" width="100%">
+      <Box key={`${slot}:head`} flexDirection="row" justifyContent="space-between" columnGap={1}>
         <Text size="footnote" color="inactive">{label}</Text>
         <Text size="footnote" tabular color={color}>{value}</Text>
       </Box>
-      {level(ui, `${key}:level`, percent, color)}
-      {note ? <Text key={`${key}:note`} size="footnote" color="inactive" wrap="truncate-end">{note}</Text> : null}
+      {level(ui, `${slot}:level`, percent, color)}
+      {note ? <Text key={`${slot}:note`} size="footnote" color="inactive" wrap="truncate-end">{note}</Text> : null}
     </Box>
   )
 }
@@ -82,7 +82,7 @@ export function cacheFacts(s: AgentTreeState, now: number, w: Words): { kind: 'n
   const cache = s.main.cache
   const state = cacheState(cache, now)
   const words = state.kind === 'none' ? w.cacheNone : state.kind === 'cold' ? w.cacheCold : w.cacheWarm(Math.max(1, Math.ceil(state.leftMs / 60_000)))
-  const tokens = cache?.recacheTokens ? fmtTokens(cache.recacheTokens, w.decimal) : ''
+  const tokens = cache?.recacheTokens ? fmtAmount(cache.recacheTokens, w.decimal) : ''
   const cause = cacheCause(cache)
   return {
     kind: state.kind,
@@ -177,7 +177,7 @@ export function drawAppTree(ui: Ui, o: AppInput) {
   const shown = chosen && !kept.includes(chosen) ? [...kept.slice(0, -1), chosen] : kept
   const hidden = all.filter(n => !shown.includes(n))
   const title = [modelLabel(s.main.model), s.main.effort].filter(Boolean).join(' · ') || w.main
-  const used = s.main.contextTokens !== undefined && s.main.window ? `${fmtTokens(s.main.contextTokens, w.decimal)} / ${fmtTokens(s.main.window, w.decimal)}${s.main.compactAt ? ` · ${w.compactAt(fmtTokens(s.main.compactAt, w.decimal))}` : ''}` : ''
+  const used = s.main.contextTokens !== undefined && s.main.window ? `${fmtAmount(s.main.contextTokens, w.decimal)} / ${fmtAmount(s.main.window, w.decimal)}${s.main.compactAt ? ` · ${w.compactAt(fmtAmount(s.main.compactAt, w.decimal))}` : ''}` : ''
   return (
     <Box key="app-tree" flexDirection="column" rowGap={1} width="100%">
       {o.waiting.map(p => (

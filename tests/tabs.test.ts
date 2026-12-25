@@ -1,7 +1,7 @@
 // © 2026 Mike Pollow, Digitalroots. MIT-Lizenz.
 import { describe, expect, test } from 'claude-code/testing'
 
-import { completed, createTree, fileNoted, fullText, pathKey, reportAgent, reportLoaded, reportPinned, resolvedPath, selectedSet, stepped, detailOpened, freshTree, hasNewReport, lookOpened, pickerOpened, selectionToggled, spawned, spent, lifeSigns, toolStarted, toolEnded, quietFor, QUIET_MS, limitRest, samplesKept, tabChosen, tabOf, TABS } from '../hooks/model.ts'
+import { completed, createTree, fileNoted, fullText, pathMark, reportAgent, reportLoaded, reportPinned, resolvedPath, selectedSet, stepped, detailOpened, freshTree, hasNewReport, lookOpened, pickerOpened, selectionToggled, spawned, spent, lifeSigns, toolStarted, toolEnded, quietFor, QUIET_MS, limitRest, samplesKept, tabChosen, tabOf, TABS } from '../hooks/model.ts'
 import type { AgentTreeState } from '../types'
 import { drawTree, pressKey } from '../hooks/view.tsx'
 import { usageGroups, usageRows } from '../hooks/tabs.tsx'
@@ -263,7 +263,7 @@ describe('Pfade für die Warnung gleiche Datei', () => {
     expect(resolvedPath('/repo/src/api.ts', '/anders')).toBe('/repo/src/api.ts')
     expect(resolvedPath('./src/../src/api.ts', '/repo')).toBe('/repo/src/api.ts')
     expect(resolvedPath('/repo//src/./api.ts', '/repo')).toBe('/repo/src/api.ts')
-    expect(pathKey(resolvedPath('src/api.ts', '/repo'))).toBe(pathKey(resolvedPath('/repo/src/api.ts', '/repo')))
+    expect(pathMark(resolvedPath('src/api.ts', '/repo'))).toBe(pathMark(resolvedPath('/repo/src/api.ts', '/repo')))
   })
 
   test('Laufwerkspfade zählen ohne Rücksicht auf Groß- und Kleinschreibung und Trennzeichen', () => {

@@ -1012,7 +1012,7 @@ export function resolvedPath(path: string, cwd: string): string {
   return drive ? parts.join('/').toLowerCase() : `/${parts.join('/')}`
 }
 
-export function pathKey(path: string): string {
+export function pathMark(path: string): string {
   let hash = 0x811c9dc5
   for (let i = 0; i < path.length; i++) {
     hash ^= path.charCodeAt(i)
@@ -1409,7 +1409,7 @@ function decimal(value: number, digits: number, separator: string): string {
   return value.toFixed(digits).replace(/\.0$/, '').replace('.', separator)
 }
 
-export function fmtTokens(n: number | undefined, separator = ','): string {
+export function fmtAmount(n: number | undefined, separator = ','): string {
   if (n === undefined || !Number.isFinite(n)) return ''
   if (n < 1000) return String(Math.round(n))
   const thousands = n / 1000

@@ -43,7 +43,7 @@ import {
   excerpt,
   familyLabel,
   fmtShortDuration,
-  fmtTokens,
+  fmtAmount,
   groups,
   isStopping,
   lookOpened,
@@ -462,7 +462,7 @@ describe('Datenmodell', () => {
   })
 
   test('Formatierer', () => {
-    expect([fmtTokens(950), fmtTokens(12345), fmtTokens(250000), fmtTokens(1200000), fmtTokens(undefined)]).toEqual([
+    expect([fmtAmount(950), fmtAmount(12345), fmtAmount(250000), fmtAmount(1200000), fmtAmount(undefined)]).toEqual([
       '950',
       '12,3k',
       '250k',
@@ -495,7 +495,7 @@ describe('Datenmodell', () => {
       '12:34',
       '1 h 5',
     ])
-    expect([fmtTokens(999_600), fmtTokens(99_960)]).toEqual(['1M', '100k'])
+    expect([fmtAmount(999_600), fmtAmount(99_960)]).toEqual(['1M', '100k'])
     expect([
       modelLabel('eu.cloud.claude-sonnet-4-5-20250929-v1:0'),
       modelLabel('claude-opus-4-1@20250805'),
@@ -649,7 +649,7 @@ describe('Datenmodell', () => {
       'Unteragenten [1/1] · Kontext [1 %] · 0,42 $',
       'Sub-agents [1/1] · context [1%] · $0.42',
     ])
-    expect([fmtTokens(12345, '.'), fmtTokens(12345)]).toEqual(['12.3k', '12,3k'])
+    expect([fmtAmount(12345, '.'), fmtAmount(12345)]).toEqual(['12.3k', '12,3k'])
   })
 })
 

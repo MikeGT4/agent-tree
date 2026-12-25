@@ -4,7 +4,7 @@ import type { LookRow } from './looks.ts'
 import { DEFAULT_LOOK, LOOK_OPTIONS } from './looks.ts'
 import type { CacheCause } from './model.ts'
 import type { WaitReason } from './peers.ts'
-import { effortLabel, familyLabel, fmtDuration, fmtTokens, toolKind } from './model.ts'
+import { effortLabel, familyLabel, fmtDuration, fmtAmount, toolKind } from './model.ts'
 import type { Holiday } from './holiday.ts'
 
 export type Lang = 'de' | 'en'
@@ -296,16 +296,16 @@ export const WORDS: Record<Lang, Words> = {
     cacheNone: 'noch leer',
     cacheWarm: n => `warm, noch ${n} min`,
     cacheCold: 'abgelaufen',
-    compactIn: tokens => `Auto-Compact in ${tokens} Tokens`,
-    compactAt: tokens => `Auto-Compact ab ${tokens}`,
-    compactCooling: (minutes, tokens) => `Prompt-Cache endet in ${minutes} min, Kontext ${tokens}`,
+    compactIn: amount => `Auto-Compact in ${amount} Tokens`,
+    compactAt: amount => `Auto-Compact ab ${amount}`,
+    compactCooling: (minutes, amount) => `Prompt-Cache endet in ${minutes} min, Kontext ${amount}`,
     compactNow: 'jetzt verdichten',
     compactBusy: 'Kontext wird verdichtet …',
     compactDone: (before, after) => before && after ? `Verdichtet: ${before} → ${after}` : 'Kontext verdichtet',
     compactSkipped: reason => `Nicht verdichtet${reason ? ` (${reason})` : ''}`,
     peerSince: (folder, time) => `${folder} (seit ${time})`,
-    cacheHolds: tokens => `hält ${tokens}`,
-    cacheAgain: tokens => `liest ${tokens} neu`,
+    cacheHolds: amount => `hält ${amount}`,
+    cacheAgain: amount => `liest ${amount} neu`,
     cacheWhy: cause => `neu wegen ${cause}`,
     cacheCause: { model: 'Modell', effort: 'Stufe', tools: 'Tools', system: 'System', history: 'Verlauf', settings: 'Option', expired: 'Zeit', server: 'Server' },
     waitsFor: { permission: 'wartet auf deine Freigabe', input: 'wartet auf deine Antwort', dialog: 'wartet: Dialog offen', other: 'wartet auf dich' },
@@ -533,7 +533,7 @@ export const WORDS: Record<Lang, Words> = {
       workflowStarted: d => `Workflow gestartet: ${d.description}`,
       agentEnded: d =>
         d.status === 'done'
-          ? `${d.type} fertig nach ${fmtDuration(Number(d.durationMs))} · ↑ ${fmtTokens(Number(d.tokens))}`
+          ? `${d.type} fertig nach ${fmtDuration(Number(d.durationMs))} · ↑ ${fmtAmount(Number(d.tokens))}`
           : `${d.type} ${WORDS.de.status[d.status as AgentTreeStatus] ?? d.status}`,
       workflowDone: d => `Workflow fertig: ${d.size} ${Number(d.size) === 1 ? 'Agent' : 'Agenten'}`,
       resumed: d => `${d.type} fortgesetzt: ${d.description}`,
@@ -580,16 +580,16 @@ export const WORDS: Record<Lang, Words> = {
     cacheNone: 'still empty',
     cacheWarm: n => `warm, ${n} min left`,
     cacheCold: 'expired',
-    compactIn: tokens => `Auto-compact in ${tokens} tokens`,
-    compactAt: tokens => `auto-compact at ${tokens}`,
-    compactCooling: (minutes, tokens) => `Prompt cache ends in ${minutes} min, context ${tokens}`,
+    compactIn: amount => `Auto-compact in ${amount} tokens`,
+    compactAt: amount => `auto-compact at ${amount}`,
+    compactCooling: (minutes, amount) => `Prompt cache ends in ${minutes} min, context ${amount}`,
     compactNow: 'compact now',
     compactBusy: 'compacting the context …',
     compactDone: (before, after) => before && after ? `Compacted: ${before} → ${after}` : 'Context compacted',
     compactSkipped: reason => `Not compacted${reason ? ` (${reason})` : ''}`,
     peerSince: (folder, time) => `${folder} (since ${time})`,
-    cacheHolds: tokens => `holds ${tokens}`,
-    cacheAgain: tokens => `rereads ${tokens}`,
+    cacheHolds: amount => `holds ${amount}`,
+    cacheAgain: amount => `rereads ${amount}`,
     cacheWhy: cause => `rebuilt: ${cause}`,
     cacheCause: { model: 'model', effort: 'effort', tools: 'tools', system: 'system', history: 'history', settings: 'option', expired: 'time', server: 'server' },
     waitsFor: { permission: 'waits for your approval', input: 'waits for your answer', dialog: 'waits: dialog open', other: 'waits for you' },
@@ -816,7 +816,7 @@ export const WORDS: Record<Lang, Words> = {
       workflowStarted: d => `Workflow started: ${d.description}`,
       agentEnded: d =>
         d.status === 'done'
-          ? `${d.type} done after ${fmtDuration(Number(d.durationMs))} · ↑ ${fmtTokens(Number(d.tokens), '.')}`
+          ? `${d.type} done after ${fmtDuration(Number(d.durationMs))} · ↑ ${fmtAmount(Number(d.tokens), '.')}`
           : `${d.type} ${WORDS.en.status[d.status as AgentTreeStatus] ?? d.status}`,
       workflowDone: d => `Workflow done: ${d.size} ${Number(d.size) === 1 ? 'agent' : 'agents'}`,
       resumed: d => `${d.type} resumed: ${d.description}`,

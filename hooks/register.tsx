@@ -68,7 +68,7 @@ import {
   mainModelsFrom,
   mainStepEffort,
   measured,
-  pathKey,
+  pathMark,
   pathOf,
   pendingCorrection,
   phaseOf,
@@ -120,7 +120,7 @@ import {
   withCompactAt,
   withContextOf,
   compacted,
-  fmtTokens,
+  fmtAmount,
 } from './model.ts'
 import type { CacheReading, MainModels } from './model.ts'
 import { drawTree, pressKey, statusText } from './view.tsx'
@@ -270,22 +270,22 @@ async function handOver($: EngineInterface, from: Carried): Promise<void> {
 
 async function noteChange($: EngineInterface, who: string, path: string) {
   const cwd = await $.session.cwd().catch(() => '')
-  const key = pathKey(resolvedPath(path, cwd))
-  const entry: { file: string; ids: Set<string> } = changers.get(key) ?? { file: fileNameOf({ file_path: path }) ?? '', ids: new Set() }
+  const slot = pathMark(resolvedPath(path, cwd))
+  const entry: { file: string; ids: Set<string> } = changers.get(slot) ?? { file: fileNameOf({ file_path: path }) ?? '', ids: new Set() }
   entry.ids.add(who)
-  changers.set(key, entry)
+  changers.set(slot, entry)
   if (entry.ids.size > 1) await settleClashes($)
 }
 
 async function clashHold($: EngineInterface, who: string, path: string): Promise<string | undefined> {
   const cwd = await $.session.cwd().catch(() => '')
-  const key = pathKey(resolvedPath(path, cwd))
-  const entry = changers.get(key)
-  if (!entry || entry.ids.has(who) || cautioned.has(`${who}|${key}`)) return undefined
+  const slot = pathMark(resolvedPath(path, cwd))
+  const entry = changers.get(slot)
+  if (!entry || entry.ids.has(who) || cautioned.has(`${who}|${slot}`)) return undefined
   const s = await latest($)
   const first = [...entry.ids].find(id => id === MAIN || s.agents.some(n => n.id === id && n.status === 'running'))
   if (first === undefined) return undefined
-  cautioned.add(`${who}|${key}`)
+  cautioned.add(`${who}|${slot}`)
   await noteChange($, who, path)
   const w = wordsFor(lang)
   const other = first === MAIN ? w.main : s.agents.find(n => n.id === first)?.description || first
@@ -409,7 +409,7 @@ async function replayIntro($: EngineInterface): Promise<void> {
   startIntro($, await clock($))
 }
 
-function startNotice($: EngineInterface, now: number): void {
+async function startNotice($: EngineInterface, now: number): Promise<void> {
   if (!newsCard || noticeShowing) return
   noticeShowing = true
   const run = ++noticeRun
@@ -431,7 +431,7 @@ async function endIntro($: EngineInterface): Promise<void> {
   introTicker.cancel()
   introTicker = undefined
   introRun++
-  startNotice($, await clock($))
+  await startNotice($, await clock($))
   await update($, introBeat, n => (n + 1) % 1_000_000)
 }
 
@@ -727,7 +727,7 @@ async function compactStart($: EngineInterface): Promise<void> {
     const before = (await latest($)).main.contextTokens
     await redraw($)
     const done = await $.session.compact()
-    const size = (tokens: number | undefined) => (tokens ? fmtTokens(tokens, w.decimal) : '')
+    const size = (tokens: number | undefined) => (tokens ? fmtAmount(tokens, w.decimal) : '')
     const left = done.skip === undefined ? await compactedRead($).catch(() => undefined) : undefined
     $.ui.toast(done.skip === undefined ? w.compactDone(size(before), size(left)) : w.compactSkipped(done.skip))
   } catch {
@@ -826,7 +826,7 @@ async function peerStart($: EngineInterface, formerId: string | undefined): Prom
   if (formerId && formerId !== id) await $.store.delete(peerKey(formerId)).catch(() => undefined)
   const now = await clock($)
   const since = await $.session.usage().then(usage => usage.startedAt).catch(() => 0)
-  selfPeer = withStatus({ id, folder: folderOf(root), ...(since ? { since } : {}), rootKey: pathKey(resolvedPath(root, '')), running: 0, at: now, changed: [], notes: [] }, selfWaits)
+  selfPeer = withStatus({ id, folder: folderOf(root), ...(since ? { since } : {}), rootKey: pathMark(resolvedPath(root, '')), running: 0, at: now, changed: [], notes: [] }, selfWaits)
   toldPeers.clear()
   toldWaits.clear()
   await peerTick($)
@@ -928,7 +928,7 @@ async function peerChanged($: EngineInterface, path: string): Promise<void> {
   const whole = resolvedPath(path, cwd)
   const now = await clock($)
   const name = fileNameOf({ file_path: path }) ?? whole
-  selfPeer = changeNoted(selfPeer, { key: pathKey(whole), name, at: now }, isMarkdown(whole) ? { path: whole, name, at: now } : undefined)
+  selfPeer = changeNoted(selfPeer, { key: pathMark(whole), name, at: now }, isMarkdown(whole) ? { path: whole, name, at: now } : undefined)
   await peerPublish($, true)
   await peerRefresh($)
 }
@@ -942,7 +942,7 @@ function peerNewsNow(now: number): PeerNews[] {
 }
 
 async function peerNoteTaken($: EngineInterface, mark: string): Promise<void> {
-  const news = peerNewsNow(await clock($)).find(n => pathKey(n.mark) === mark)
+  const news = peerNewsNow(await clock($)).find(n => pathMark(n.mark) === mark)
   if (!news) return
   const w = wordsFor(lang)
   const filled = await $.prompt.fill({ text: w.peerNotePrompt(news.folder, news.path) }).catch(() => undefined)
@@ -952,7 +952,7 @@ async function peerNoteTaken($: EngineInterface, mark: string): Promise<void> {
 }
 
 async function peerNoteDropped($: EngineInterface, mark: string): Promise<void> {
-  const news = peerNewsNow(await clock($)).find(n => pathKey(n.mark) === mark)
+  const news = peerNewsNow(await clock($)).find(n => pathMark(n.mark) === mark)
   if (!news) return
   droppedNotes.add(news.mark)
   await update($, introBeat, n => (n + 1) % 1_000_000).catch(() => undefined)
@@ -1347,7 +1347,7 @@ export const register: Register = (on, options) => {
     await localApply($).catch(() => undefined)
     if (e.isInteractive !== false) void localSearch($).catch(() => undefined)
     await maybeStartIntro($, e.isInteractive !== false).catch(() => undefined)
-    if (!introTicker) startNotice($, await clock($))
+    if (!introTicker) await startNotice($, await clock($))
     if (openOnStart) await $.ui.open({ id: PANE, title: TITLE, columns, rows: INLINE_ROWS }).catch(() => undefined)
     if (e.isInteractive !== false) {
       if (await starDue($)) $.ui.toast(wordsFor(lang).starHint)

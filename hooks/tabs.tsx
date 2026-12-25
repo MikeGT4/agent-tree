@@ -8,7 +8,7 @@ import type { Glyphs, Palette } from './looks.ts'
 import type { Peer, PeerClash, PeerNews } from './peers.ts'
 import { isWaiting, sharesName } from './peers.ts'
 import type { LocalView } from './local.ts'
-import { EFFORT_LEVELS, pathKey, quietFor, LOG_SOURCES, MAIN, TABS, clashShown, effortLabel, logTarget, clockTime, contextLevel, contextPercent, cut, fmtShortDuration, fmtTokens, modelLabel, resetTime, typeLabel, windowOf } from './model.ts'
+import { EFFORT_LEVELS, pathMark, quietFor, LOG_SOURCES, MAIN, TABS, clashShown, effortLabel, logTarget, clockTime, contextLevel, contextPercent, cut, fmtShortDuration, fmtAmount, modelLabel, resetTime, typeLabel, windowOf } from './model.ts'
 import { helpItems, logLine } from './words.ts'
 import type { Lang, Words } from './words.ts'
 import { VERSION, newsBetween } from './news.ts'
@@ -357,7 +357,7 @@ export function drawFiles(ui: Ui, o: ViewInput) {
     const order = tokens ? [...(names ?? [])].sort((x, y) => (tokens[x] ?? 0) - (tokens[y] ?? 0)) : [...(names ?? [])]
     for (const name of order.reverse()) {
       const estimate = tokens?.[name]
-      const text = estimate === undefined ? shortName(name) : `${shortName(name)} ~${fmtTokens(estimate, o.w.decimal)}`
+      const text = estimate === undefined ? shortName(name) : `${shortName(name)} ~${fmtAmount(estimate, o.w.decimal)}`
       if (budget < text.length + 3) break
       budget -= text.length + 3
       kept.push(text)
@@ -372,7 +372,7 @@ export function drawFiles(ui: Ui, o: ViewInput) {
     const rest = total - kept.length
     const shown = [...kept, ...(rest > 0 ? [`+${rest}`] : [])]
     const sum = tokens ? Object.values(tokens).reduce((a, b) => a + b, 0) : 0
-    return `${label} (${total}${sum ? `, ~${fmtTokens(sum, o.w.decimal)}` : ''})${shown.length ? `: ${shown.join(' · ')}` : ''}`
+    return `${label} (${total}${sum ? `, ~${fmtAmount(sum, o.w.decimal)}` : ''})${shown.length ? `: ${shown.join(' · ')}` : ''}`
   }
   return (
     <Box key="files-view" flexDirection="column" width={o.width} marginTop={1}>
@@ -463,7 +463,7 @@ export function drawUsage(ui: Ui, o: UsageInput) {
     { agents: 0, tokens: 0, ms: 0 },
   )
   const groupLine = (g: UsageGroup) =>
-    [o.w.usageAgents(g.agents), ...(g.tokens > 0 ? [`${fmtTokens(g.tokens, o.w.decimal)} Tokens`] : []), ...(g.usd !== undefined ? [o.w.cost(g.usd)] : []), fmtShortDuration(g.ms)].join(' · ')
+    [o.w.usageAgents(g.agents), ...(g.tokens > 0 ? [`${fmtAmount(g.tokens, o.w.decimal)} Tokens`] : []), ...(g.usd !== undefined ? [o.w.cost(g.usd)] : []), fmtShortDuration(g.ms)].join(' · ')
   const compactFits = [...`${o.w.main} · ${o.mainLine} · ${o.compactLine ?? ''}`].length <= o.width
   return (
     <Box key="usage-view" flexDirection="column" width={o.width} marginTop={1}>
@@ -482,7 +482,7 @@ export function drawUsage(ui: Ui, o: UsageInput) {
               percent !== undefined
                 ? `${bar(percent)} ${o.w.percent(Math.round(percent))}`
                 : n.contextTokens !== undefined
-                  ? fmtTokens(n.contextTokens, o.w.decimal)
+                  ? fmtAmount(n.contextTokens, o.w.decimal)
                   : '·'
             const mark = n.status === 'running' ? (o.glyphs.spinner[0] ?? '·') : o.glyphs.marks[n.status]
             return (
@@ -494,7 +494,7 @@ export function drawUsage(ui: Ui, o: UsageInput) {
                 <Text key={`usage-values:${n.id}`} wrap="truncate-end">
                   {`${' '.repeat(USAGE_INDENT)}${fit(modelLabel(n.model) || '·', 11)} ${fit(n.effort ? effortLabel(n.effort) : '·', 6)} `}
                   <Text color={levelColor(percent)}>{fit(context, 12)}</Text>
-                  {` ${fit(n.spentTokens ? fmtTokens(n.spentTokens, o.w.decimal) : '·', 7)} ${fit(String(n.toolCount), 9)} `}
+                  {` ${fit(n.spentTokens ? fmtAmount(n.spentTokens, o.w.decimal) : '·', 7)} ${fit(String(n.toolCount), 9)} `}
                   <Text color={quietFor(n, o.now) !== undefined ? o.palette.warn : undefined}>{fmtShortDuration((n.endedAt ?? o.now) - n.startedAt)}</Text>
                 </Text>
               </Box>
@@ -545,7 +545,7 @@ export function drawUsage(ui: Ui, o: UsageInput) {
             <Text bold color={o.palette.main}>
               {o.w.localName}
             </Text>
-            {` · ${[o.local.choice.model, o.w.localModes[o.local.choice.mode], o.w.localCalls(o.local.tally.calls), ...(o.local.tally.tokens ? [`${fmtTokens(o.local.tally.tokens, o.w.decimal)} Tokens`] : []), ...(o.local.tally.calls ? [fmtShortDuration(o.local.tally.ms)] : []), ...(o.local.tally.failed ? [o.w.localFails(o.local.tally.failed)] : [])].join(' · ')}`}
+            {` · ${[o.local.choice.model, o.w.localModes[o.local.choice.mode], o.w.localCalls(o.local.tally.calls), ...(o.local.tally.tokens ? [`${fmtAmount(o.local.tally.tokens, o.w.decimal)} Tokens`] : []), ...(o.local.tally.calls ? [fmtShortDuration(o.local.tally.ms)] : []), ...(o.local.tally.failed ? [o.w.localFails(o.local.tally.failed)] : [])].join(' · ')}`}
           </Text>
         ) : (
           <Text key="usage-local" color={o.palette.dim} wrap="wrap">
@@ -640,12 +640,12 @@ export function drawTerminals(ui: Ui, o: TerminalsInput) {
             {o.w.peerNotesTitle}
           </Text>
           {view.news.map(n => (
-            <Box key={`peer-note:${pathKey(n.mark)}`} flexDirection="row" columnGap={1} width={o.width}>
-              <Box key={`peer-note-text:${pathKey(n.mark)}`} flexGrow={1} flexShrink={1}>
+            <Box key={`peer-note:${pathMark(n.mark)}`} flexDirection="row" columnGap={1} width={o.width}>
+              <Box key={`peer-note-text:${pathMark(n.mark)}`} flexGrow={1} flexShrink={1}>
                 <Text wrap="truncate-end">{`${n.folder} · ${n.name} · ${o.w.peerAgo(fmtShortDuration(Math.max(0, o.now - n.at)))}`}</Text>
               </Box>
-              {o.take ? <Button key={`notetake:${pathKey(n.mark)}`} label={o.w.peerTake} onPress={() => o.take?.(pathKey(n.mark))} /> : null}
-              {o.drop ? <Button key={`notedrop:${pathKey(n.mark)}`} plain label="×" onPress={() => o.drop?.(pathKey(n.mark))} /> : null}
+              {o.take ? <Button key={`notetake:${pathMark(n.mark)}`} label={o.w.peerTake} onPress={() => o.take?.(pathMark(n.mark))} /> : null}
+              {o.drop ? <Button key={`notedrop:${pathMark(n.mark)}`} plain label="×" onPress={() => o.drop?.(pathMark(n.mark))} /> : null}
             </Box>
           ))}
         </Box>
@@ -656,18 +656,18 @@ export function drawTerminals(ui: Ui, o: TerminalsInput) {
 
 export function drawHelp(ui: Ui, o: HelpInput) {
   const { Box, Text, Button } = ui
-  const section = (key: string, title: string, lines: readonly (string | { text: string; color: string })[]) => (
-    <Box key={key} flexDirection="column" width={o.width} marginTop={1}>
+  const section = (slot: string, title: string, lines: readonly (string | { text: string; color: string })[]) => (
+    <Box key={slot} flexDirection="column" width={o.width} marginTop={1}>
       <Text bold color={o.palette.main}>
         {title}
       </Text>
       {lines.map((line, i) =>
         typeof line === 'string' ? (
-          <Text key={`${key}:${i}`} wrap="wrap">
+          <Text key={`${slot}:${i}`} wrap="wrap">
             {line}
           </Text>
         ) : (
-          <Text key={`${key}:${i}`} wrap="wrap" color={line.color}>
+          <Text key={`${slot}:${i}`} wrap="wrap" color={line.color}>
             {line.text}
           </Text>
         ),

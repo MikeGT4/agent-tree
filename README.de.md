@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://alternativeto.net/software/agent-tree/about/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/alternativeto-dark.svg"><img src="docs/brand/alternativeto-light.svg" alt="Agent Tree on AlternativeTo" width="159" height="54"></picture></a>
+  <a href="https://www.producthunt.com/products/agent-tree"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/follow.svg?product_id=1437085&amp;theme=dark"><img src="https://api.producthunt.com/widgets/embed-image/v1/follow.svg?product_id=1437085&amp;theme=light" alt="Agent Tree bei Product Hunt" width="250" height="54"></picture></a>
   <a href="https://www.saashub.com/digitalroots-agent-tree"><img src="https://cdn-b.saashub.com/img/badges/approved-color.png?v=1" alt="Agent Tree on SaaSHub" width="162" height="54"></a>
 </p>
 
@@ -25,7 +26,7 @@
   <a href="https://claudemods.app/mods/agent-tree"><img src="https://img.shields.io/badge/bei-claudemods.app-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="Agent Tree bei claudemods.app"></a>
   <a href="https://mods4claude.com/mods/mikegt4-agent-tree"><img src="https://img.shields.io/badge/bei-mods4claude.com-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="Agent Tree bei mods4claude.com"></a>
   <a href="https://mods.aidojo.si/"><img src="https://img.shields.io/badge/bei-mods.aidojo.si-1b5a63?style=for-the-badge&amp;labelColor=1f2328" alt="Agent Tree bei mods.aidojo.si"></a>
-  <a href="https://toolindex.org/"><img src="https://img.shields.io/badge/bei-ToolIndex-3d3a38?style=for-the-badge&amp;labelColor=1f2328" alt="Listed in ToolIndex"></a>
+  <a href="https://toolindex.org/tools/agent-tree/"><img src="https://img.shields.io/badge/bei-ToolIndex-3d3a38?style=for-the-badge&amp;labelColor=1f2328" alt="Listed in ToolIndex"></a>
 </p>
 
 <p align="center">
@@ -83,7 +84,20 @@ Die Maus geht auch: Klick auf einen Kasten, dann kannst du über seine Knöpfe d
 
 ## Was es ausführt
 
-Einmal am Tag liest es die neueste Version von raw.githubusercontent.com und startet bei einer neueren `plugin update agent-tree`. Sonst sendet es nur die Aufgaben an ein lokales Modell, das du einträgst ([PRIVACY.md](PRIVACY.md)).
+**Netz:** Einmal am Tag liest es seine neueste Versionsnummer von raw.githubusercontent.com. Beim Start einer Sitzung und bei einer Suche in der Leiste sucht es lokale Modelle unter 127.0.0.1:11434 (Ollama), 127.0.0.1:1234 (LM Studio) und unter der Adresse, die du einträgst. Wählst du ein lokales Modell, bekommt Claude Code das Werkzeug `local_model`, und dessen Aufgaben gehen an diese Adresse. Agent Tree selbst fragt sonst nirgends an ([PRIVACY.md](PRIVACY.md)).
+
+**Programme:** Für die tägliche Prüfung startet es `plugin list --json` von Claude Code und bei einer neueren Version `plugin update agent-tree`. Alle 30 Sekunden startet es `git rev-parse` und `git status`, damit der Reiter Fenster Zweig und offene Änderungen zeigen kann.
+
+**Befehle:** `/fast`, `/model` und das Verdichten laufen nur, wenn du sie in der Leiste wählst. Einige Knöpfe füllen außerdem das Eingabefeld oder kopieren einen Link.
+
+**Was seine Hooks ändern**
+
+- Die Hauptsitzung bekommt die Denkstufe, die du gewählt hast, Agenten dein Modell und deine Denkstufe. Nennt der Aufruf eines neuen Agenten selbst ein Modell, gilt das.
+- Ein Agent, den du stoppst, ruft kein Werkzeug mehr auf. Er gibt einen kurzen Bericht zurück, das ist der einzige Werkzeugaufruf, den Agent Tree hinzufügt.
+- Will ein Agent fertig melden, während deine Nachricht noch wartet, wird er einmal angehalten und liest sie zuerst.
+- Eine Änderung an einer Datei, die die Hauptsitzung oder ein anderer laufender Agent schon geändert hat, wird einmal mit einem Hinweis angehalten. Das gilt auch für die Hauptsitzung.
+- Nachrichten, die du an Agenten schickst, werden im Transkript vermerkt.
+- Agent Tree gibt nie einen Werkzeugaufruf für dich frei.
 
 [Anleitung](docs/GUIDE.de.md) · [PDF](https://github.com/MikeGT4/agent-tree/releases/download/v0.8.0/agent-tree-anleitung.pdf)
 

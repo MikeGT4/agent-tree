@@ -39,7 +39,7 @@ import {
   fmtShortDuration,
   quietFor,
   restOf,
-  fmtTokens,
+  fmtAmount,
   groups,
   modelLabel,
   cacheState,
@@ -511,7 +511,7 @@ function contextLine(s: AgentTreeState, w: Words): string {
   const { contextTokens, window, percent } = s.main
   const share = percent !== undefined ? w.percent(percent) : ''
   if (contextTokens === undefined) return share ? `${w.context} ${share}` : w.contextNone
-  const amount = window ? `${fmtTokens(contextTokens, w.decimal)} / ${fmtTokens(window, w.decimal)}` : fmtTokens(contextTokens, w.decimal)
+  const amount = window ? `${fmtAmount(contextTokens, w.decimal)} / ${fmtAmount(window, w.decimal)}` : fmtAmount(contextTokens, w.decimal)
   return `${w.context} ${amount}${share ? ` · ${share}` : ''}`
 }
 
@@ -867,21 +867,21 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
       ? { borderStyle: strong ? (glyphs.strongBorder ?? glyphs.border) : glyphs.border, borderColor: color }
       : { paddingX: 1, paddingY: 1 }
 
-  const frameParts = (key: string, boxWidth: number, color: string, strong = false) => {
+  const frameParts = (slot: string, boxWidth: number, color: string, strong = false) => {
     if (glyphs.border) return null
     const { top, bottom } = frameEdges(glyphs, boxWidth)
     const column = (glyph: string) => Array.from({ length: sideRows }, () => glyph).join('\n')
     const side = (edge: 'left' | 'right', glyph: string) =>
       glyph.trim() ? (
-        <Box key={`${key}:${edge}`} position="absolute" top={1} bottom={1} left={edge === 'left' ? 0 : undefined} right={edge === 'right' ? 0 : undefined} width={1} overflow="hidden">
+        <Box key={`${slot}:${edge}`} position="absolute" top={1} bottom={1} left={edge === 'left' ? 0 : undefined} right={edge === 'right' ? 0 : undefined} width={1} overflow="hidden">
           <Text color={color} bold={strong}>{column(glyph)}</Text>
         </Box>
       ) : null
     return [
-      <Box key={`${key}:top`} position="absolute" top={0} left={0} width={boxWidth} height={1} overflow="hidden">
+      <Box key={`${slot}:top`} position="absolute" top={0} left={0} width={boxWidth} height={1} overflow="hidden">
         <Text color={color} bold={strong}>{top}</Text>
       </Box>,
-      <Box key={`${key}:bottom`} position="absolute" bottom={0} left={0} width={boxWidth} height={1} overflow="hidden">
+      <Box key={`${slot}:bottom`} position="absolute" bottom={0} left={0} width={boxWidth} height={1} overflow="hidden">
         <Text color={color} bold={strong}>{bottom}</Text>
       </Box>,
       side('left', glyphs.frame.l),
@@ -959,7 +959,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
               filledShare !== undefined
                 ? ` ${cellBar(filledShare, glyphs.bar, CONTEXT_BAR)} ${w.percent(filledShare)}`
                 : n.contextTokens
-                  ? ` · ${fmtTokens(n.contextTokens, w.decimal)}`
+                  ? ` · ${fmtAmount(n.contextTokens, w.decimal)}`
                   : '',
               inner,
               filledShare !== undefined ? ` ${w.percent(filledShare)}` : undefined,
@@ -1053,7 +1053,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     const mark = `${correctionGlyph(s, n.id)}${clashShown(s, n.id) ? '⚠' : ''}`
     const quiet = quietFor(n, now) !== undefined
     const timeText = rightward(fmtShortDuration((n.endedAt ?? now) - n.startedAt), LIST_TIME)
-    const shareText = listRoom >= LIST_SHARE_FROM ? rightward(share !== undefined ? w.percent(share) : running && n.contextTokens ? fmtTokens(n.contextTokens, w.decimal) : '', LIST_SHARE) : ''
+    const shareText = listRoom >= LIST_SHARE_FROM ? rightward(share !== undefined ? w.percent(share) : running && n.contextTokens ? fmtAmount(n.contextTokens, w.decimal) : '', LIST_SHARE) : ''
     const barText = listRoom >= LIST_BAR_FROM ? ` ${timelineBar(startOf(g), groupEnd(g), spanFrom, spanTo, LIST_BAR, glyphs.bar)}` : ''
     const typeText = `${parentOf(s, n) ? '↳ ' : ''}${typeLabel(n.type)}`
     const room = Math.max(1, listRoom - 3 - LIST_TIME - [...shareText].length - [...barText].length)
@@ -1219,7 +1219,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
       </Text>
       <Text wrap="truncate-end">{phase === 'reviewing' ? w.phase.reviewing : phase === 'delegating' ? w.waiting : w.ready}</Text>
       <Text size={SIZE.detail} color={palette.dim} wrap="truncate-end">
-        {`${w.answers(s.main.returned)} · ↑ ${fmtTokens(s.main.returnedTokens, w.decimal) || '0'}`}
+        {`${w.answers(s.main.returned)} · ↑ ${fmtAmount(s.main.returnedTokens, w.decimal) || '0'}`}
       </Text>
       {frameParts('back', backWidth, palette.main, phase === 'reviewing')}
     </Box>
@@ -1284,20 +1284,20 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
   const stemMid = flowing && look.frame % 2 === 1 ? glyphs.node : vertical
   const backMark = returning && look.frame % 2 === 0 ? glyphs.node : restyleLine('▼', glyphs)
 
-  const flowText = (key: string, line: string, color: string) => (
-    <Text key={key} color={palette.dim}>
+  const flowText = (slot: string, line: string, color: string) => (
+    <Text key={slot} color={palette.dim}>
       {line
         .split(/([•·]+)/)
         .map((part, i) =>
-          /^[•·]+$/.test(part) ? <Text key={`${key}:${i}`} color={color}>{restyleLine(part, glyphs)}</Text> : restyleLine(part, glyphs),
+          /^[•·]+$/.test(part) ? <Text key={`${slot}:${i}`} color={color}>{restyleLine(part, glyphs)}</Text> : restyleLine(part, glyphs),
         )}
     </Text>
   )
 
-  const fieldLine = (runs: readonly FieldRun[], key: string) => (
-    <Text key={key}>
+  const fieldLine = (runs: readonly FieldRun[], slot: string) => (
+    <Text key={slot}>
       {runs.map((run, i) => (
-        <Text key={`${key}:${i}`} color={statusColor(palette, run.status)}>{run.text}</Text>
+        <Text key={`${slot}:${i}`} color={statusColor(palette, run.status)}>{run.text}</Text>
       ))}
     </Text>
   )
@@ -1459,7 +1459,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
           </Text>
           {chosen ? <Button key="local:open" plain label={`${chosen} ▾`} onPress={() => actions.local('open')} /> : null}
           {chosen ? <Button key="local:mode" plain label={`${w.localModes[lv.choice.mode]} ▾`} onPress={() => actions.local('mode')} /> : null}
-          {chosen && lv.tally.calls ? <Text color={palette.dim}>{`${w.localCalls(lv.tally.calls)} · ${fmtTokens(lv.tally.tokens, w.decimal)} Tokens`}</Text> : null}
+          {chosen && lv.tally.calls ? <Text color={palette.dim}>{`${w.localCalls(lv.tally.calls)} · ${fmtAmount(lv.tally.tokens, w.decimal)} Tokens`}</Text> : null}
           {!chosen ? <Button key="local:open" plain label="×" onPress={() => actions.local('open')} /> : null}
         </Box>
         {lv.busy ? (
@@ -1720,7 +1720,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     ) : null
 
   const due = compactDue(s, now)
-  const dueText = due ? (due.reason === 'near' ? w.compactIn(fmtTokens(due.left, w.decimal)) : w.compactCooling(due.minutes, fmtTokens(due.tokens, w.decimal))) : ''
+  const dueText = due ? (due.reason === 'near' ? w.compactIn(fmtAmount(due.left, w.decimal)) : w.compactCooling(due.minutes, fmtAmount(due.tokens, w.decimal))) : ''
 
   const appInput = {
     s,
@@ -1801,7 +1801,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
               now,
               limits: (s.main.limits ?? []).map(l => ({ text: limitSegments([l], w, glyphs, width, now)[0] ?? '', color: limitColor(palette, l.percent) })),
               mainLine: `${contextLine(s, w)} · ${roundLine}`,
-              ...(s.main.compactAt ? { compactLine: w.compactAt(fmtTokens(s.main.compactAt, w.decimal)) } : {}),
+              ...(s.main.compactAt ? { compactLine: w.compactAt(fmtAmount(s.main.compactAt, w.decimal)) } : {}),
               ...(look.local ? { local: look.local } : {}),
             })
           : null}
