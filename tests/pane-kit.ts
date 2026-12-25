@@ -11,7 +11,7 @@ export const answering = (model: string) => ({ sonnet: 'claude-sonnet-5-5' } as 
 
 export type Appended = { agentId?: string; message: { type: string; content: { type: string; text: string }[] } }
 
-export function engine(on: On, listed: unknown[] = [], refuse: { engine?: string; send?: boolean; command?: boolean; lag?: boolean; storeGet?: boolean; onSend?: () => Promise<unknown>; clearResets?: boolean; fillFails?: boolean; denyEdit?: boolean; failEdit?: boolean; denyHandback?: boolean; fast?: boolean; fastFails?: boolean; model?: string; modelOptions?: string[]; modelFails?: boolean; modelLocked?: boolean; codeMode?: boolean; stepTools?: string[]; mainStepTools?: string[]; theme?: string; storeSet?: boolean } = {}, saved: Record<string, unknown> = {}) {
+export function engine(on: On, listed: unknown[] = [], refuse: { engine?: string; send?: boolean; command?: boolean; lag?: boolean; storeGet?: boolean; onSend?: () => Promise<unknown>; clearResets?: boolean; fillFails?: boolean; denyEdit?: boolean; failEdit?: boolean; denyHandback?: boolean; fast?: boolean; fastFails?: boolean; model?: string; modelOptions?: string[]; modelFails?: boolean; modelLocked?: boolean; codeMode?: boolean; stepTools?: string[]; mainStepTools?: string[]; theme?: string; storeSet?: boolean; answers?: (e: Record<string, unknown>) => unknown; asked?: (question: string) => string | Promise<string>; gone?: string[]; stopReason?: string } = {}, saved: Record<string, unknown> = {}) {
   const status: string[] = []
   const stored: Record<string, unknown> = { ...saved }
   const storeSets: { key: string; value: unknown }[] = []
@@ -156,6 +156,13 @@ export function engine(on: On, listed: unknown[] = [], refuse: { engine?: string
     return next(e)
   })
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  on('fs.exists', (_, e) => ({ value: !(refuse.gone ?? []).includes((e as { path: string }).path) }) as never)
+  const notices: string[] = []
+  on('ui.notify', (_, e) => {
+    notices.push((e as { text: string }).text)
+    return { value: { isSent: true, channel: 'terminal_bell' } } as never
+  })
+  const questionsAsked: string[] = []
   let sessionNumber = 1
   on('session.id', () => ({ value: `s${sessionNumber}` }) as never)
   const sessionReplaced = () => {
@@ -176,6 +183,15 @@ export function engine(on: On, listed: unknown[] = [], refuse: { engine?: string
   on('session.*', async (_, e, next) => (next.event === 'session.state' ? { status: (e as { status: string }).status } : next(e)) as never)
   on('turn.complete', async (_, e) => ({ text: e.answer }) as never)
   on('tool.call', async (_, e) => {
+    if ((e as { tool?: string }).tool === 'AskUserQuestion') {
+      const question = (e as unknown as { questions: { question: string }[] }).questions[0]?.question ?? ''
+      questionsAsked.push(question)
+      if (!refuse.asked) throw new Error('dismissed')
+      const answer = await refuse.asked(question)
+      return { result: { questions: [], answers: { [question]: answer } } } as never
+    }
+    const own = refuse.answers?.(e as never)
+    if (own !== undefined) return own as never
     const edit = (e as { tool?: string }).tool === 'Edit'
     if (edit && refuse.denyEdit) return { deny: 'User rejected' } as never
     if (refuse.denyHandback && (e as { tool?: string }).tool === 'SubagentHandback') return { deny: 'Regel' } as never
@@ -190,14 +206,14 @@ export function engine(on: On, listed: unknown[] = [], refuse: { engine?: string
       index: e.index,
       answer: '',
       toolUses: (e.agentId ? (refuse.stepTools ?? []) : (refuse.mainStepTools ?? [])).map(name => ({ name, input: {} })),
-      stopReason: 'end_turn' as const,
+      stopReason: (refuse.stopReason ?? 'end_turn') as 'end_turn',
       usage: { ...usage, model: answering(e.model) },
     }
   })
   const storeGetFails = () => {
     storeBroken = true
   }
-  return { status, spawnModels, stepModels, stepEfforts, appended, sent, storeSets, settings, commands, fills, focused, stored, toasts, rows, storeGetFails, sessionReplaced, tree: () => lastTree }
+  return { notices, questionsAsked, status, spawnModels, stepModels, stepEfforts, appended, sent, storeSets, settings, commands, fills, focused, stored, toasts, rows, storeGetFails, sessionReplaced, tree: () => lastTree }
 }
 
 export async function step($: Engine, options: { agentId?: string; chunks?: unknown[]; noEffort?: boolean; model?: string } = {}) {

@@ -1,4 +1,5 @@
 // © 2026 Mike Pollow, Digitalroots. MIT-Lizenz.
+import type { ProofWarning } from './proof.ts'
 import type { AgentTreeCorrectionState, AgentTreeLogEntry, AgentTreeLogSource, AgentTreePart, AgentTreePhase, AgentTreeStatus, AgentTreeTab } from '../types'
 import type { LookRow } from './looks.ts'
 import { DEFAULT_LOOK, LOOK_OPTIONS } from './looks.ts'
@@ -192,6 +193,30 @@ export type Words = {
   actionHint: string
   actionHintRow: string
   stopButton: string
+  proofFiles: (n: number) => string
+  proofLine: (files: number, isTested: boolean) => string
+  proofTests: string
+  proofShell: string
+  proofShellLine: string
+  notifyNone: string
+  proofShort: Record<ProofWarning, string>
+  proofWarn: Record<ProofWarning, (names: string) => string>
+  nudgeButton: string
+  nudge: Record<ProofWarning, (names: string) => string>
+  costLimitFor: string
+  costLimitOff: string
+  costLimitSaid: (usd: number | undefined) => string
+  money: (usd: number) => string
+  brakeWaits: string
+  brakeLoop: (name: string, times: number) => string
+  brakeCost: (name: string, usd: string) => string
+  brakeGoOn: string
+  brakeStop: string
+  brakeSaid: (text: string) => string
+  notifyLoop: (name: string) => string
+  notifyCost: (name: string) => string
+  notifyQuiet: (folder: string, name: string, minutes: number) => string
+  notifyWaits: (folder: string, reason: string, minutes: number) => string
   writeButton: string
   detailsButton: string
   readFiles: string
@@ -472,6 +497,40 @@ export const WORDS: Record<Lang, Words> = {
     actionHint: 'Kasten anklicken: stoppen, schreiben, Modell, Denkstufe',
     actionHintRow: 'Zeile anklicken: stoppen, schreiben, Modell, Denkstufe',
     stopButton: 'Stoppen',
+    proofFiles: n => `${n} ${n === 1 ? 'Datei' : 'Dateien'}`,
+    proofLine: (files, isTested) => (files === 0 ? 'keine Datei geändert' : `${files} ${files === 1 ? 'Datei' : 'Dateien'} geändert${isTested ? ', Tests grün' : ', ohne Testlauf danach'}`),
+    proofTests: 'Tests',
+    proofShell: 'Shell',
+    proofShellLine: 'über die Shell geändert, Tests grün',
+    notifyNone: 'Agent Tree: Dein Terminal zeigt keine Systemmeldungen. Unter /config „Local notifications“ auf „terminal_bell“ stellen, dann klingelt es.',
+    proofShort: { empty: 'nichts geändert', red: 'Tests rot', missing: 'Datei fehlt', cut: 'abgeschnitten' },
+    proofWarn: {
+      empty: () => 'meldet eine Änderung, hat aber keine Datei geändert',
+      red: () => 'der letzte Testlauf ist fehlgeschlagen',
+      missing: names => `nicht auf der Platte: ${names}`,
+      cut: () => 'der Bericht wurde abgeschnitten',
+    },
+    nudgeButton: 'Nachhaken',
+    nudge: {
+      empty: () => 'Du hast eine Änderung gemeldet, aber in diesem Lauf wurde keine Datei geändert. Sieh nach und hole die Änderung nach oder sag klar, was offen ist.',
+      red: () => 'Dein letzter Testlauf ist fehlgeschlagen. Behebe die Ursache und lass die Tests noch einmal laufen, oder sag klar, was offen ist.',
+      missing: names => `Diese Dateien hast du als geschrieben gemeldet, sie liegen aber nicht auf der Platte: ${names}. Sieh nach und schreibe sie noch einmal.`,
+      cut: () => 'Dein Bericht wurde abgeschnitten. Fasse das Ergebnis kurz zusammen.',
+    },
+    costLimitFor: 'Kostengrenze je Agent:',
+    costLimitOff: 'aus',
+    costLimitSaid: usd => (usd === undefined ? 'Agent Tree: Kostengrenze je Agent aus' : `Agent Tree: Ab ${usd} $ je Agent fragt Agent Tree nach`),
+    money: usd => `${usd} $`,
+    brakeWaits: 'wartet auf dich',
+    brakeLoop: (name, times) => `${name} ist ${times}-mal hintereinander am selben Aufruf gescheitert. Weiter versuchen?`,
+    brakeCost: (name, usd) => `${name} hat ${usd} gekostet und deine Grenze erreicht. Weiterarbeiten?`,
+    brakeGoOn: 'Weiter',
+    brakeStop: 'Stoppen',
+    brakeSaid: text => `Der Nutzer hat dich angehalten und sagt: ${text}`,
+    notifyLoop: name => `${name} steckt fest und wartet auf dich`,
+    notifyCost: name => `${name} hat die Kostengrenze erreicht`,
+    notifyQuiet: (folder, name, minutes) => `${folder}: ${name} ist seit ${minutes} min still`,
+    notifyWaits: (folder, reason, minutes) => `${folder} ${reason}, seit ${minutes} min`,
     writeButton: 'Schreiben',
     detailsButton: 'Details',
     readFiles: 'Gelesen',
@@ -755,6 +814,40 @@ export const WORDS: Record<Lang, Words> = {
     actionHint: 'Click a box: stop, write, model, effort',
     actionHintRow: 'Click a row: stop, write, model, effort',
     stopButton: 'Stop',
+    proofFiles: n => `${n} ${n === 1 ? 'file' : 'files'}`,
+    proofLine: (files, isTested) => (files === 0 ? 'no file changed' : `${files} ${files === 1 ? 'file' : 'files'} changed${isTested ? ', tests green' : ', no test run since'}`),
+    proofTests: 'tests',
+    proofShell: 'shell',
+    proofShellLine: 'changed through the shell, tests green',
+    notifyNone: 'Agent Tree: your terminal shows no system notifications. Set “Local notifications” to terminal_bell in /config to hear one.',
+    proofShort: { empty: 'nothing changed', red: 'tests failed', missing: 'file missing', cut: 'cut off' },
+    proofWarn: {
+      empty: () => 'reports a change but changed no file',
+      red: () => 'the last test run failed',
+      missing: names => `not on disk: ${names}`,
+      cut: () => 'the report was cut off',
+    },
+    nudgeButton: 'Follow up',
+    nudge: {
+      empty: () => 'You reported a change, but no file was changed in this run. Check it and make the change now, or say plainly what is still open.',
+      red: () => 'Your last test run failed. Fix the cause and run the tests again, or say plainly what is still open.',
+      missing: names => `You reported these files as written, but they are not on disk: ${names}. Check and write them again.`,
+      cut: () => 'Your report was cut off. Summarize the result briefly.',
+    },
+    costLimitFor: 'Cost limit per agent:',
+    costLimitOff: 'off',
+    costLimitSaid: usd => (usd === undefined ? 'Agent Tree: no cost limit per agent' : `Agent Tree: asks you from $${usd} per agent`),
+    money: usd => `$${usd}`,
+    brakeWaits: 'waits for you',
+    brakeLoop: (name, times) => `${name} failed at the same call ${times} times in a row. Keep trying?`,
+    brakeCost: (name, usd) => `${name} cost ${usd} and reached your limit. Keep going?`,
+    brakeGoOn: 'Keep going',
+    brakeStop: 'Stop',
+    brakeSaid: text => `The user paused you and says: ${text}`,
+    notifyLoop: name => `${name} is stuck and waits for you`,
+    notifyCost: name => `${name} reached the cost limit`,
+    notifyQuiet: (folder, name, minutes) => `${folder}: ${name} has been quiet for ${minutes} min`,
+    notifyWaits: (folder, reason, minutes) => `${folder} ${reason}, for ${minutes} min`,
     writeButton: 'Write',
     detailsButton: 'Details',
     readFiles: 'Read',

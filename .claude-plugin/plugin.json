@@ -94,6 +94,18 @@
       "description": "Once a day, install a newer Agent Tree from its marketplace",
       "default": true
     },
+    "loopBrake": {
+      "type": "boolean",
+      "title": "Loop brake",
+      "description": "Ask you before an agent repeats a call that has just failed three times in a row",
+      "default": true
+    },
+    "remindAfter": {
+      "type": "number",
+      "title": "Notify after (minutes)",
+      "description": "System notification when the session waits for you or an agent is quiet this long; 0 turns all notifications off",
+      "default": 5
+    },
     "localModel": {
       "type": "string",
       "title": "Local model",

@@ -54,6 +54,9 @@ import {
   TABS,
 } from './model.ts'
 import type { Feedback } from './model.ts'
+import { COST_LIMITS, limitFrom } from './brake.ts'
+import { proofOf } from './proof.ts'
+import type { Proof } from './proof.ts'
 import { DEFAULT_LOOK, LOOK_OPTIONS, LOOK_ROWS, PALETTES, PARTS, STYLES, frameEdges, isLookChoice, isPart, lightColor, lookFrom, partShown, restyleLine, statusColor } from './looks.ts'
 import type { Glyphs, LookRow, Palette } from './looks.ts'
 import { WORDS, activityText, familyOr, helpItems, logLine, lookOptionLabel, wordsFor } from './words.ts'
@@ -97,6 +100,7 @@ export const LIST_TYPE = 15
 export const LIST_TYPE_SHORT = 10
 export const LIST_TYPE_FROM = 52
 export const LIST_STEP = 12
+export const LIST_PROOF = 24
 export const CACHE_BAR_FROM = 52
 export const LIST_SHARE_FROM = 34
 export const LIST_BAR_FROM = 64
@@ -142,6 +146,8 @@ export type TreeActions = {
   detail: (agentId: string) => void
   stop: (agentId: string) => void
   write: (agentId: string) => void
+  nudge: (agentId: string) => void
+  cap: (usd: number | undefined) => void
   part: (part: AgentTreePart) => void
   fast: () => void
   look: () => void
@@ -207,6 +213,8 @@ export function pressKey(actions: TreeActions, key: string): boolean {
   else if (kind === 'choose') return targetKey(rest, (target, value) => actions.choose(target, value))
   else if (kind === 'detail') actions.detail(rest)
   else if (kind === 'write') actions.write(rest)
+  else if (kind === 'nudge') actions.nudge(rest)
+  else if (kind === 'cap' && /^\d+$/.test(rest)) actions.cap(limitFrom(Number(rest)))
   else if (kind === 'stop' || kind === 'halt') actions.stop(rest)
   else if (kind === 'effort') return targetKey(rest, (target, value) => actions.effort(target, value))
   else return false
@@ -566,11 +574,27 @@ function padded(text: string, width: number): string {
 }
 
 
-export function pickerLines(name: string, width: number, lang: Lang = 'de', running = false): number {
+function proofTone(proof: Proof, palette: Palette): string {
+  return proof.kind === 'warn' ? palette.warn : proof.tests ? palette.done : palette.dim
+}
+
+export function proofShort(proof: Proof, w: Words, glyphs: Glyphs, room: number): string {
+  if (proof.kind === 'warn') return clip(`⚠ ${w.proofShort[proof.why]}`, room)
+  const files = proof.isShell ? w.proofShell : w.proofFiles(proof.files)
+  const full = proof.tests ? `${files} ✓ ${w.proofTests}` : files
+  return [...full].length <= room ? full : clip(proof.tests ? `${proof.isShell ? '' : `${proof.files} `}✓ ${w.proofTests}` : files, room)
+}
+
+export function proofLong(n: AgentTreeNode, proof: Proof, w: Words): string {
+  return proof.kind === 'warn' ? `⚠ ${w.proofWarn[proof.why]((n.missing ?? []).join(', '))}` : proof.isShell ? w.proofShellLine : w.proofLine(proof.files, proof.tests !== undefined)
+}
+
+export function pickerLines(name: string, width: number, lang: Lang = 'de', running = false, withCosts = false): number {
   const w = wordsFor(lang)
   const models = wrappedLines([w.pickerFor(name), `[ ${w.standard} ]`, ...MODEL_FAMILIES.map(family => `[ ${familyLabel(family)} ]`), '[ × ]'], width)
   const efforts = wrappedLines([w.effortFor, `[ ${w.standard} ]`, ...EFFORT_LEVELS.map(level => `[ ${effortLabel(level)} ]`)], width)
-  return models + efforts + (running ? textRows(w.effortNextMessage, width) : 0)
+  const costs = withCosts ? wrappedLines([w.costLimitFor, `[ ${w.costLimitOff} ]`, ...COST_LIMITS.map(usd => `[ ${w.money(usd)} ]`)], width) : 0
+  return models + efforts + costs + (running ? textRows(w.effortNextMessage, width) : 0)
 }
 
 function textRows(text: string, width: number): number {
@@ -744,6 +768,8 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
         : chosenOne
   const barNode = selection?.kind === 'agent' ? selection.node : undefined
   const barRunning = barNode?.status === 'running'
+  const barProof = barNode ? proofOf(barNode) : undefined
+  const barProofText = barNode && barProof ? proofLong(barNode, barProof, w) : undefined
   const barStopping = barNode !== undefined && (s.stopping ?? []).includes(barNode.id)
   const barLevel = (n: AgentTreeNode) => {
     const now = n.effort ? effortLabel(n.effort) : w.standard
@@ -754,6 +780,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     barNode && actions
       ? [
           ...(barRunning && !barStopping ? [{ key: `halt:${barNode.id}`, label: `■ ${w.stopButton}`, hotkey: 's', press: () => actions.stop(barNode.id) }] : []),
+          ...(barProof?.kind === 'warn' ? [{ key: `nudge:${barNode.id}`, label: `↻ ${w.nudgeButton}`, press: () => actions.nudge(barNode.id) }] : []),
           { key: `write:${barNode.id}`, label: `✎ ${w.writeButton}`, press: () => actions.write(barNode.id) },
           ...(barRunning ? [{ key: `pick:${barNode.id}`, label: `${w.model}: ${modelText(barNode).trim() || w.model} ▾`, press: () => actions.pick(barNode.id) }] : []),
           ...(barRunning ? [{ key: `level:${barNode.id}`, label: `${w.effortFor} ${barLevel(barNode)} ▾`, press: () => actions.pick(barNode.id) }] : []),
@@ -779,7 +806,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
       : undefined
   const actionRows = actions
     ? selection
-      ? 2 + (barButtons.length ? wrappedLines(barButtons.map(b => `[ ${b.label} ]`), width, 1) : 0) + (barFeedbackText ? 1 : 0) + (barClash ? 1 : 0)
+      ? 2 + (barButtons.length ? wrappedLines(barButtons.map(b => `[ ${b.label} ]`), width, 1) : 0) + (barProofText ? 1 : 0) + (barFeedbackText ? 1 : 0) + (barClash ? 1 : 0)
       : 0
     : 0
   const hintRows = actions && !selection ? 1 + (barFeedbackText ? 1 : 0) : 0
@@ -796,7 +823,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     logHidden: !partShown(appearance, 'log'),
     sideHeld: actions !== undefined && look.local?.open === true,
     earlier: earlier > 0,
-    pickerRows: (pickerTarget && actions ? 1 + (pickerTarget === MAIN ? mainPickerLines(width, lang, s.main.modelOffer) : pickerLines(pickerName, width, lang, pickerTarget !== NEW_AGENTS)) : 0) + (s.lookOpen && actions ? lookLines(width, lang) : 0),
+    pickerRows: (pickerTarget && actions ? 1 + (pickerTarget === MAIN ? mainPickerLines(width, lang, s.main.modelOffer) : pickerLines(pickerName, width, lang, pickerTarget !== NEW_AGENTS, pickerTarget === NEW_AGENTS)) : 0) + (s.lookOpen && actions ? lookLines(width, lang) : 0),
     detailRows: detailNode && actions ? DETAIL_ROWS : 0,
     helpRows: tight && !look.compacting && !compactDue(s, now) ? 0 : 1,
     limitRows: s.main.limits?.length && partShown(appearance, 'limits') ? 1 : 0,
@@ -946,6 +973,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     const running = n.status === 'running'
     const nested = parentOf(s, n)
     const stopping = (s.stopping ?? []).includes(n.id)
+    const proof = proofOf(n)
     const mark = `${correctionGlyph(s, n.id)}${clashShown(s, n.id) ? '⚠' : ''}`
     const inner = AGENT_WIDTH - 2
     const filledShare = running ? contextPercent(n.contextTokens, windowOf(s, n)) : undefined
@@ -988,8 +1016,8 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
       <Text key="box-task" size={SIZE.detail} color={running ? undefined : palette.dim}>
         {centered(n.description || ' ', inner)}
       </Text>,
-      <Text key="box-activity" size={SIZE.detail} color={quietFor(n, now) !== undefined ? palette.warn : palette.dim}>
-        {centered(stepOf(n) ?? `${w.tools}: ${n.toolCount}`, inner)}
+      <Text key="box-activity" size={SIZE.detail} color={proof ? proofTone(proof, palette) : n.braked || quietFor(n, now) !== undefined ? palette.warn : palette.dim}>
+        {centered(proof ? proofShort(proof, w, glyphs, inner) : stepOf(n) ?? `${w.tools}: ${n.toolCount}`, inner)}
       </Text>,
       <Text key="box-status" size={SIZE.detail} color={levelColor(palette, filledShare, statusColor(palette, n.status))}>
         {centered(statusLine, inner)}
@@ -1015,6 +1043,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
 
   const stepOf = (n: AgentTreeNode) => {
     const still = quietFor(n, now)
+    if (n.braked && n.status === 'running') return w.brakeWaits
     if (n.waiting && n.status === 'running') return w.waitingForMessage
     return still !== undefined ? w.quiet(fmtShortDuration(still)) : activityText(n.lastTool, lang)
   }
@@ -1050,8 +1079,9 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     const running = n.status === 'running'
     const chosenRow = s.selected === n.id
     const share = running ? contextPercent(n.contextTokens, windowOf(s, n)) : undefined
-    const mark = `${correctionGlyph(s, n.id)}${clashShown(s, n.id) ? '⚠' : ''}`
-    const quiet = quietFor(n, now) !== undefined
+    const proof = proofOf(n)
+    const mark = `${correctionGlyph(s, n.id)}${clashShown(s, n.id) || proof?.kind === 'warn' ? '⚠' : ''}`
+    const quiet = n.braked !== undefined || quietFor(n, now) !== undefined
     const timeText = rightward(fmtShortDuration((n.endedAt ?? now) - n.startedAt), LIST_TIME)
     const shareText = listRoom >= LIST_SHARE_FROM ? rightward(share !== undefined ? w.percent(share) : running && n.contextTokens ? fmtAmount(n.contextTokens, w.decimal) : '', LIST_SHARE) : ''
     const barText = listRoom >= LIST_BAR_FROM ? ` ${timelineBar(startOf(g), groupEnd(g), spanFrom, spanTo, LIST_BAR, glyphs.bar)}` : ''
@@ -1062,7 +1092,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
     const said = `${stopping ? `${w.stopping} ` : ''}${mark ? `${mark} ` : ''}${n.description}`
     const shownType = padded(typeText, typeRoom)
     const taskRoom = Math.max(0, room - typeRoom)
-    const step = running ? stepOf(n) : undefined
+    const step = running ? stepOf(n) : proof ? proofShort(proof, w, glyphs, LIST_PROOF) : undefined
     const stepRoom = taskRoom - [...said].length - 1
     const shownStep = step && stepRoom >= LIST_STEP ? padded(` · ${step}`, stepRoom) : ''
     const shownTask = padded(taskRoom > 0 ? ` ${said}` : '', taskRoom - [...shownStep].length)
@@ -1073,7 +1103,7 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
         <Text color={tint}>{`${running ? spin : statusMark(glyphs, n.status)} `}</Text>
         <Text bold={running || chosenRow} color={chosenRow ? palette.main : running ? palette.agent : n.status === 'failed' ? palette.failed : palette.dim}>{shownType}</Text>
         <Text color={running ? undefined : palette.dim}>{shownTask}</Text>
-        {shownStep ? <Text color={quiet ? palette.warn : palette.dim}>{shownStep}</Text> : null}
+        {shownStep ? <Text color={proof ? proofTone(proof, palette) : quiet ? palette.warn : palette.dim}>{shownStep}</Text> : null}
         {barText ? <Text color={tint}>{barText}</Text> : null}
         {shareText ? <Text color={levelColor(palette, share, palette.dim)}>{shareText}</Text> : null}
         <Text color={quiet ? palette.warn : palette.dim}>{timeText}</Text>
@@ -1561,6 +1591,15 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
             <Button key={`effort:${pickerTarget}:${level}`} label={effortLabel(level)} variant={effortCurrent === level ? 'primary' : undefined} onPress={() => actions.effort(pickerTarget, level)} />
           ))}
         </Box>
+        {pickerTarget === NEW_AGENTS ? (
+          <Box key="picker-costs" flexDirection="row" flexWrap="wrap" columnGap={1}>
+            <Text color={palette.agent}>{w.costLimitFor}</Text>
+            <Button key="cap:0" label={w.costLimitOff} variant={choices.costLimit === undefined ? 'primary' : undefined} onPress={() => actions.cap(undefined)} />
+            {COST_LIMITS.map(usd => (
+              <Button key={`cap:${usd}`} label={w.money(usd)} variant={choices.costLimit === usd ? 'primary' : undefined} onPress={() => actions.cap(usd)} />
+            ))}
+          </Box>
+        ) : null}
         {pickerTarget !== NEW_AGENTS ? (
           <Text key="picker-hint" color={palette.dim} wrap="wrap">
             {w.effortNextMessage}
@@ -1655,6 +1694,11 @@ export function drawTree(ui: Ui, s: AgentTreeState, width: number, height?: numb
             <Button key={b.key} label={b.label} hotkey={'hotkey' in b ? b.hotkey : undefined} onPress={b.press} />
           ))}
         </Box>
+      ) : null}
+      {barProofText ? (
+        <Text key="actions-proof" color={barProof?.kind === 'warn' ? palette.warn : palette.done} wrap="truncate-end">
+          {barProofText}
+        </Text>
       ) : null}
       {barFeedbackText ? (
         <Text key="actions-feedback" color={barFeedback?.phase === 'failed' ? palette.failed : palette.done} wrap="truncate-end">

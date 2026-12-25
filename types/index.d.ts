@@ -38,6 +38,16 @@ export type AgentTreeNode = {
   waiting?: boolean
   window?: number
   windowModel?: string
+  changedCount?: number
+  changedAt?: number
+  tested?: 'ok' | 'failed'
+  testedAt?: number
+  wantsChange?: boolean
+  claims?: boolean
+  blind?: boolean
+  missing?: string[]
+  isCut?: boolean
+  braked?: 'cost' | 'loop'
 }
 
 export type AgentTreeStyle = 'line' | 'round' | 'double' | 'shadow' | 'pixel' | 'braille' | 'hud' | 'ascii'
@@ -122,6 +132,7 @@ export type AgentTreeChoices = {
   newAgents?: string
   newEffort?: string
   mainEffort?: string
+  costLimit?: number
   agents: Record<string, string>
   efforts?: Record<string, string>
   restored?: boolean

@@ -27,6 +27,14 @@ import {
   NEW_AGENTS,
   adopted,
   agentByPrefix,
+  blindNoted,
+  brakeNoted,
+  changesCounted,
+  costLimitChosen,
+  cutNoted,
+  proofSettled,
+  quietFor,
+  testNoted,
   choicesOf,
   chosen,
   clashed,
@@ -125,6 +133,9 @@ import {
 import type { CacheReading, MainModels } from './model.ts'
 import { drawTree, pressKey, statusText } from './view.tsx'
 import type { TreeActions } from './view.tsx'
+import { REMIND_MINUTES, callMark, failureNoted, isLoop, limitFrom, overLimit, reminderDue } from './brake.ts'
+import type { FailureRun } from './brake.ts'
+import { claimsChange, hasFailed, isReading, isTestRun, proofOf, shellChanges, testOutcome } from './proof.ts'
 import { familyOr, lookChoice, lookOptionLabel, resolveLang, wordsFor } from './words.ts'
 import type { Lang } from './words.ts'
 
@@ -145,6 +156,7 @@ const MODEL_KEY = 'model'
 const EFFORT_KEY = 'effort'
 const MAIN_EFFORT_KEY = 'mainEffort'
 const LOG_FILTER_KEY = 'logFilter'
+const COST_LIMIT_KEY = 'costLimit'
 const QUESTIONS_KEPT = 150
 const QUESTION_LIMIT = 20000
 const INLINE_ROWS = 40
@@ -212,6 +224,7 @@ let peerLook: Timer | undefined
 let selfWaits: WaitReason | undefined
 let hasMono = false
 const CACHE_BEAT_MS = 60_000
+const DISK_CHECKS = 30
 const COMPACT_SETTLE_MS = 500
 const MONO_FROM = '2.1.331'
 let cacheTimer: Timer | undefined
@@ -221,6 +234,18 @@ const askedWindows: Set<string> = new Set()
 const droppedNotes: Set<string> = new Set()
 const toldPeers: Set<string> = new Set()
 const limitSamples: Map<string, LimitSample[]> = new Map()
+const touched: Map<string, Set<string>> = new Map()
+const failing: Map<string, FailureRun> = new Map()
+const granted: Map<string, number> = new Map()
+const handedTexts: Map<string, string> = new Map()
+const toldQuiet: Set<string> = new Set()
+let isAsking = false
+let hasUser = false
+let brakesLoops = true
+let remindMinutes = REMIND_MINUTES
+let waitsSince: number | undefined
+let isReminded = false
+let isToldNoChannel = false
 let localUse: LocalSetup | undefined
 let localCount: LocalTally = { calls: 0, tokens: 0, ms: 0, failed: 0 }
 let localChoice: LocalChoice = { mode: 'off' }
@@ -290,6 +315,124 @@ async function clashHold($: EngineInterface, who: string, path: string): Promise
   const w = wordsFor(lang)
   const other = first === MAIN ? w.main : s.agents.find(n => n.id === first)?.description || first
   return w.changedFirst(entry.file, other)
+}
+
+async function touchedNoted($: EngineInterface, agentId: string, files: readonly string[], deleted: readonly string[] = []): Promise<void> {
+  if (!files.length && !deleted.length) return
+  const cwd = await $.session.cwd().catch(() => '')
+  const own = touched.get(agentId) ?? new Set<string>()
+  for (const file of files) own.add(resolvedPath(file, cwd))
+  for (const file of deleted) own.delete(resolvedPath(file, cwd))
+  touched.set(agentId, own)
+  const now = await clock($)
+  await change($, s => changesCounted(files.reduce((t, file) => fileNoted(t, agentId, 'change', file), s), agentId, own.size, now))
+}
+
+function callFailed(kind: string, input: Record<string, unknown>, answer: unknown): boolean {
+  const { isError, text } = answer as { isError?: boolean; text?: unknown }
+  return hasFailed(kind === 'run' ? String(input.command ?? '') : '', { isError: isError === true, output: typeof text === 'string' ? text : '' })
+}
+
+async function shellNoted($: EngineInterface, agentId: string, command: string, answer: unknown): Promise<number> {
+  const { files, deleted, blind } = shellChanges(answer)
+  await touchedNoted($, agentId, files, deleted)
+  if (blind && !isReading(command) && !isTestRun(command)) await change($, s => blindNoted(s, agentId))
+  if (!isTestRun(command)) return files.length
+  const { isError, text, result } = answer as { isError?: boolean; text?: unknown; result?: { backgroundTaskId?: string } }
+  const outcome = testOutcome(command, { isError: isError === true, output: typeof text === 'string' ? text : '', background: result?.backgroundTaskId !== undefined })
+  const now = await clock($)
+  if (outcome) await change($, s => testNoted(s, agentId, outcome, now))
+  return files.length
+}
+
+async function proofTaken($: EngineInterface, agentId: string, answer: string | undefined): Promise<void> {
+  const node = (await latest($)).agents.find(n => n.id === agentId)
+  if (node?.status !== 'done') return
+  const missing: string[] = []
+  if (!node.blind) {
+    for (const file of [...(touched.get(agentId) ?? [])].slice(-DISK_CHECKS)) {
+      if ((await $.fs.exists(file).catch(() => true)) === false) missing.push(fileNameOf({ file_path: file }) ?? file)
+    }
+  }
+  const claims = claimsChange(handedTexts.get(agentId) ?? answer)
+  handedTexts.delete(agentId)
+  await change($, s => proofSettled(s, agentId, { claims, missing }))
+}
+
+async function nudgeAgent($: EngineInterface, agentId: string): Promise<void> {
+  const node = (await latest($)).agents.find(n => n.id === agentId)
+  const proof = node ? proofOf(node) : undefined
+  if (proof?.kind !== 'warn') return
+  await sayTo($, agentId, wordsFor(lang).nudge[proof.why]((node?.missing ?? []).join(', ')))
+}
+
+async function chooseCostLimit($: EngineInterface, usd: number | undefined): Promise<void> {
+  granted.clear()
+  await change($, s => costLimitChosen(s, usd))
+  await saveSetting($, COST_LIMIT_KEY, usd ?? null)
+  $.ui.toast(wordsFor(lang).costLimitSaid(usd))
+}
+
+async function notifyUser($: EngineInterface, text: string): Promise<void> {
+  if (remindMinutes <= 0) return
+  const sent = await $.ui.notify(text, { title: TITLE })
+  if (sent.isSent) return
+  if (sent.reason === 'no-channel' && !isToldNoChannel) {
+    isToldNoChannel = true
+    $.ui.toast(wordsFor(lang).notifyNone, { timeoutMs: 8000 })
+  } else $.ui.toast(text)
+}
+
+async function remindUser($: EngineInterface): Promise<void> {
+  if (!selfPeer) return
+  const w = wordsFor(lang)
+  const now = await clock($)
+  if (selfWaits && reminderDue(waitsSince, now, remindMinutes, isReminded)) {
+    isReminded = true
+    await notifyUser($, w.notifyWaits(selfPeer.folder, w.waitsFor[selfWaits], remindMinutes))
+  }
+  for (const n of (await latest($)).agents) {
+    const quiet = quietFor(n, now)
+    if (quiet === undefined) toldQuiet.delete(n.id)
+    else if (reminderDue(now - quiet, now, remindMinutes, toldQuiet.has(n.id))) {
+      toldQuiet.add(n.id)
+      await notifyUser($, w.notifyQuiet(selfPeer.folder, n.description, remindMinutes))
+    }
+  }
+}
+
+async function brakeHold($: EngineInterface, agentId: string, sign: string): Promise<string | undefined> {
+  if (!hasUser || isAsking || stoppingIds.has(agentId)) return undefined
+  const isStuck = brakesLoops && isLoop(failing.get(agentId), sign)
+  const limit = choicesOf(await latest($)).costLimit
+  if (!isStuck && limit === undefined) return undefined
+  if (limit !== undefined) await recordSpend($).catch(() => undefined)
+  const node = (await latest($)).agents.find(n => n.id === agentId)
+  if (!node) return undefined
+  const isCostly = overLimit(node.costUsd, limit, granted.get(agentId))
+  if (isAsking || (!isStuck && !isCostly)) return undefined
+  isAsking = true
+  const w = wordsFor(lang)
+  const name = `${typeLabel(node.type)} · ${node.description}`
+  let answer = w.brakeGoOn
+  try {
+    await change($, s => brakeNoted(s, agentId, isStuck ? 'loop' : 'cost'))
+    void notifyUser($, isStuck ? w.notifyLoop(name) : w.notifyCost(name)).catch(() => undefined)
+    answer = await $.ui.ask(isStuck ? w.brakeLoop(name, failing.get(agentId)?.count ?? 0) : w.brakeCost(name, w.cost(node.costUsd ?? 0)), { options: [w.brakeGoOn, w.brakeStop], header: TITLE })
+  } catch {
+    answer = w.brakeGoOn
+  } finally {
+    isAsking = false
+    await change($, s => brakeNoted(s, agentId, undefined)).catch(() => undefined)
+  }
+  failing.delete(agentId)
+  if (isCostly && limit !== undefined) granted.set(agentId, (node.costUsd ?? 0) + limit)
+  if (answer === w.brakeGoOn) return undefined
+  if (answer !== w.brakeStop) return w.brakeSaid(answer)
+  await forget($, agentId)
+  const now = await clock($)
+  await change($, s => stopRequested(s, agentId, now))
+  return w.stopAnswer(node.toolCount)
 }
 
 async function dropChanger($: EngineInterface, who: string) {
@@ -620,7 +763,8 @@ async function restoreChoices($: EngineInterface, interactive: boolean): Promise
   const effort = await $.store.get(EFFORT_KEY).catch(() => undefined)
   const mainEffort = await $.store.get(MAIN_EFFORT_KEY).catch(() => undefined)
   const logFilter = await $.store.get(LOG_FILTER_KEY).catch(() => undefined)
-  await change($, s => restoredChoices(s, familyFrom(model), effortFrom(effort), effortFrom(mainEffort), logSourceFrom(logFilter)))
+  const costLimit = await $.store.get(COST_LIMIT_KEY).catch(() => undefined)
+  await change($, s => restoredChoices(s, familyFrom(model), effortFrom(effort), effortFrom(mainEffort), logSourceFrom(logFilter), limitFrom(costLimit)))
   return true
 }
 
@@ -857,6 +1001,7 @@ async function peerTick($: EngineInterface): Promise<void> {
   await peerRenamed($).catch(() => undefined)
   await gitNoted($)
   await recordSpend($).catch(() => undefined)
+  await remindUser($).catch(() => undefined)
   await peerPublish($, true)
   await peerRefresh($)
 }
@@ -1191,6 +1336,8 @@ function actionsFor($: EngineInterface): TreeActions {
         .catch(ignore)
     },
     write: agentId => void startWrite($, agentId).catch(ignore),
+    nudge: agentId => void nudgeAgent($, agentId).catch(ignore),
+    cap: usd => void chooseCostLimit($, usd).catch(ignore),
     part: part => void togglePart($, part).catch(ignore),
     fast: () => void toggleFast($).catch(ignore),
     starOff: () => void starAskEnd($).catch(ignore),
@@ -1299,6 +1446,8 @@ export const register: Register = (on, options) => {
   introOn = options.intro !== false
   const tipsOn = options.tips !== false
   const localWanted = localSetup(options.localModel, options.localUrl)
+  brakesLoops = options.loopBrake !== false
+  remindMinutes = typeof options.remindAfter === 'number' && options.remindAfter >= 0 ? options.remindAfter : REMIND_MINUTES
   lang = resolveLang(options.language, undefined)
 
   on('session.start', async ($, e, next) => {
@@ -1313,6 +1462,13 @@ export const register: Register = (on, options) => {
     standing.clear()
     changers.clear()
     cautioned.clear()
+    touched.clear()
+    failing.clear()
+    granted.clear()
+    handedTexts.clear()
+    toldQuiet.clear()
+    isAsking = false
+    hasUser = e.isInteractive !== false
     const result = await next(e)
     codeMode = codeModeOf(await toolNames($)) || (await latest($).catch(() => undefined))?.codeMode === true
     await change($, s => codeModeSeen(s, codeMode)).catch(() => undefined)
@@ -1481,6 +1637,8 @@ export const register: Register = (on, options) => {
     const shownEffort = applies ? sent : known === undefined ? (standing.get(agentId ?? MAIN) ?? e.effort) : undefined
     const changed = model !== undefined || (effort !== undefined && effort !== e.effort)
     const result = yield* next(changed ? { ...e, ...(model ? { model } : {}), ...(effort ? { effort } : {}) } : e)
+    const isCut = result.stopReason === 'max_tokens' || result.stopReason === 'model_context_window_exceeded'
+    if (agentId) await change($, s => cutNoted(s, agentId, isCut)).catch(() => undefined)
     const usage = result.usage
     const contextTokens = usage
       ? usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
@@ -1610,6 +1768,10 @@ export const register: Register = (on, options) => {
     }
     const held = path ? await clashHold($, agentId, path).catch(() => undefined) : undefined
     if (held) return { deny: held }
+    const sign = callMark(input)
+    const paused = await brakeHold($, agentId, sign).catch(() => undefined)
+    if (paused) return { deny: paused }
+    if (String(e.tool) === HANDBACK && typeof input.message === 'string') handedTexts.set(agentId, input.message)
     const label = toolLabel(String(e.tool), input)
     const file = fileNameOf(input)
     const noted = (async () => {
@@ -1622,9 +1784,15 @@ export const register: Register = (on, options) => {
     await noted
     const toolEndedAt = await clock($)
     await change($, s => toolEnded(s, agentId, toolEndedAt)).catch(() => undefined)
+    const shellCount = kind === 'run' ? await shellNoted($, agentId, String(input.command ?? ''), result).catch(() => 0) : 0
+    if (kind === 'agent' || String(e.tool) === CODE_TOOL || (String(e.tool).startsWith('mcp__') && !String(e.tool).startsWith('mcp__agent-tree__'))) await change($, s => blindNoted(s, agentId)).catch(() => undefined)
+    const run = failureNoted(failing.get(agentId), sign, { failed: callFailed(kind, input, result), changed: shellCount > 0 || (kind === 'change' && succeeded(result)) })
+    if (run) failing.set(agentId, run)
+    else failing.delete(agentId)
     if (succeeded(result)) {
       const output = kind === 'read' ? (result as { text?: unknown }).text : undefined
       await change($, s => fileNoted(s, agentId, kind, file, typeof output === 'string' ? output : undefined)).catch(() => undefined)
+      if (path) await touchedNoted($, agentId, [path]).catch(() => undefined)
       if (path) await noteChange($, agentId, path).catch(() => undefined)
       if (path) await peerChanged($, path).catch(() => undefined)
     }
@@ -1645,6 +1813,7 @@ export const register: Register = (on, options) => {
       const endedWell = done.agents.find(n => n.id === ended)?.status === 'done'
       return stopKeptForWake(done, ended, outran && endedWell, now)
     }).catch(() => undefined)
+    if (e.agentId) await proofTaken($, e.agentId, e.answer).catch(() => undefined)
     if (e.agentId && after) await settleUnread($, after, e.agentId, now, stopAsked).catch(() => undefined)
     if (e.agentId && (await read($, reportTexts).catch(() => undefined))?.[e.agentId]) await loadReport($, e.agentId).catch(() => undefined)
     if (after) await ensureReport($, after).catch(() => undefined)
@@ -1716,6 +1885,8 @@ export const register: Register = (on, options) => {
     const waits = waitOf(state.status, state.waitingFor)
     if (waits === selfWaits) return result
     selfWaits = waits
+    isReminded = false
+    waitsSince = waits ? await clock($) : undefined
     if (selfPeer) {
       selfPeer = withStatus(selfPeer, waits)
       await peerPublish($, true).catch(() => undefined)

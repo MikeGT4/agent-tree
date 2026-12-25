@@ -16,6 +16,7 @@ import type {
   AgentTreeStatus,
   AgentTreeTab,
 } from '../types'
+import { asksForChange } from './proof.ts'
 
 export const LOG_LIMIT = 150
 export const LOG_EXCERPT = 60
@@ -35,6 +36,41 @@ export type StepInput = {
   effort?: string | number
   effortless?: boolean
   contextTokens?: number
+}
+
+const READ_ONLY_TYPES = new Set(['Explore', 'Plan'])
+
+function unproven(n: AgentTreeNode): AgentTreeNode {
+  const { claims: _claims, missing: _missing, isCut: _isCut, braked: _braked, ...rest } = n
+  return rest
+}
+
+export function costLimitChosen(s: AgentTreeState, usd: number | undefined): AgentTreeState {
+  return { ...s, choices: { ...choicesOf(s), costLimit: usd } }
+}
+
+export function changesCounted(s: AgentTreeState, agentId: string, count: number, now: number): AgentTreeState {
+  return withAgent(s, agentId, n => ({ ...n, changedCount: count, changedAt: now }))
+}
+
+export function testNoted(s: AgentTreeState, agentId: string, outcome: 'ok' | 'failed', now: number): AgentTreeState {
+  return withAgent(s, agentId, n => ({ ...n, tested: outcome, testedAt: now }))
+}
+
+export function blindNoted(s: AgentTreeState, agentId: string): AgentTreeState {
+  return findAgent(s, agentId)?.blind ? s : withAgent(s, agentId, n => ({ ...n, blind: true }))
+}
+
+export function cutNoted(s: AgentTreeState, agentId: string, isCut: boolean): AgentTreeState {
+  return (findAgent(s, agentId)?.isCut === true) === isCut ? s : withAgent(s, agentId, n => ({ ...n, isCut }))
+}
+
+export function brakeNoted(s: AgentTreeState, agentId: string, why: 'cost' | 'loop' | undefined): AgentTreeState {
+  return withAgent(s, agentId, n => ({ ...n, braked: why }))
+}
+
+export function proofSettled(s: AgentTreeState, agentId: string, found: { claims: boolean; missing: string[] }): AgentTreeState {
+  return withAgent(s, agentId, n => ({ ...n, claims: found.claims, missing: found.missing }))
 }
 
 export type SpawnInput = {
@@ -330,13 +366,14 @@ export function restoredChoices(
   effort: string | undefined,
   mainEffort?: string,
   logFilter?: AgentTreeLogSource,
+  costLimit?: number,
 ): AgentTreeState {
-  return { ...s, logFilter, choices: { ...choicesOf(s), newAgents: family, newEffort: effort, mainEffort, restored: true } }
+  return { ...s, logFilter, choices: { ...choicesOf(s), newAgents: family, newEffort: effort, mainEffort, costLimit, restored: true } }
 }
 
 export function carriedChoices(from: AgentTreeState, to: AgentTreeState): AgentTreeState {
-  const { newAgents, newEffort, mainEffort, restored } = choicesOf(from)
-  return { ...to, logFilter: from.logFilter, choices: { ...choicesOf(to), newAgents, newEffort, mainEffort, restored } }
+  const { newAgents, newEffort, mainEffort, costLimit, restored } = choicesOf(from)
+  return { ...to, logFilter: from.logFilter, choices: { ...choicesOf(to), newAgents, newEffort, mainEffort, costLimit, restored } }
 }
 
 export function effortChosen(s: AgentTreeState, target: string, effort: string | undefined, now: number): AgentTreeState {
@@ -646,7 +683,7 @@ export function turnStarted(s: AgentTreeState, input: { text: string; agentId?: 
   if (input.agentId !== undefined) {
     const node = findAgent(s, input.agentId)
     if (!node || node.status === 'running') return s
-    const reopened = withAgent(s, node.id, n => ({ ...n, status: 'running', endedAt: undefined, startedAt: now }))
+    const reopened = withAgent(s, node.id, n => ({ ...unproven(n), status: 'running', endedAt: undefined, startedAt: now }))
     return logged(reopened, 'agent', 'resumed', { type: node.type, description: node.description, agentId: node.id }, now)
   }
   if (AGENT_MESSAGE.test(input.text) || input.text.trim() === '') {
@@ -709,7 +746,7 @@ export function spawned(s: AgentTreeState, input: SpawnInput, now: number): Agen
   const existing = findAgent(s, input.agentId)
   if (existing) {
     const resumed = withAgent(s, existing.id, n => ({
-      ...n,
+      ...unproven(n),
       parentId: input.parentAgentId ?? n.parentId,
       model: input.model ?? n.model,
       status: 'running',
@@ -732,6 +769,7 @@ export function spawned(s: AgentTreeState, input: SpawnInput, now: number): Agen
     status: orphan?.status ?? 'running',
     startedAt: orphan ? Math.min(now, orphan.at) : now,
     endedAt: orphan?.at,
+    ...(!READ_ONLY_TYPES.has(input.agentType) && asksForChange(input.prompt) ? { wantsChange: true } : {}),
     answerTokens: orphan?.answerTokens,
     answer: orphan?.answer,
     toolCount: 0,
